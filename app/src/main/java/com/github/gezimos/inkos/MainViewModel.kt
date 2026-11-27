@@ -86,6 +86,9 @@ data class HomeUiState(
     val screenHeightDp: Int = 0,
     val topWidgetMargin: Int = 0,
     val bottomWidgetMargin: Int = 0,
+    val homeClockDateGap: Int = 6,
+    val homeClockAppsGap: Int = 48,
+    val homeAppsWidgetGap: Int = 16,
     val hideHomeApps: Boolean = false,
     val dateFont: Constants.FontFamily = Constants.FontFamily.System,
     val dateSize: Int = 0,
@@ -104,6 +107,7 @@ data class HomeUiState(
     val iconShape: Int = 0,
     val iconTintContrast: Int = 10,
     val selectedIconPackPackage: String = "",
+    val iconPackFallbackMode: Int = Constants.IconPackFallbackMode.AUTO,
     // Notification Settings
     val pushNotificationsEnabled: Boolean = false,
     val showNotificationText: Boolean = false,
@@ -135,6 +139,13 @@ data class HomeUiState(
     val homeReset: Boolean = false,
     val extendHomeAppsArea: Boolean = false,
     val bottomWidgetType: String = "quote",
+    val homeWidgets: List<com.github.gezimos.inkos.data.HomeWidgetEntry> = emptyList(),
+    val activeHomeWidgetIndex: Int = 0,
+    val widgetDebugBorder: Boolean = false,
+    val widgetSwipeThreshold: Int = Constants.DEFAULT_WIDGET_SWIPE_THRESHOLD,
+    val widgetLongSwipeThreshold: Int = Constants.DEFAULT_WIDGET_LONG_SWIPE_THRESHOLD,
+    val widgetInfiniteScroll: Boolean = true,
+    val widgetIndicatorPosition: com.github.gezimos.inkos.data.WidgetIndicatorPosition = com.github.gezimos.inkos.data.WidgetIndicatorPosition.NONE,
     val shortcutLeftIcon: Constants.ShortcutIcon = Constants.ShortcutIcon.Search,
     val shortcutLeftAction: Constants.Action = Constants.Action.Search,
     val shortcutRightIcon: Constants.ShortcutIcon = Constants.ShortcutIcon.Phone,
@@ -166,15 +177,27 @@ data class HomeUiState(
     val appDrawerAlignment: Int = 0, // 0: Left, 1: Center, 2: Right
     val appDrawerAzFilter: Boolean = false,
     val appDrawerSearchEnabled: Boolean = true,
+    val appDrawerSearchAppsEnabled: Boolean = true,
     val appDrawerAutoLaunch: Boolean = true,
     val appDrawerAutoShowKeyboard: Boolean = false,
-    val appDrawerSearchContactsEnabled: Boolean = false,
+    val appDrawerSearchContactsEnabled: Boolean = true,
     val appDrawerSearchContactAccounts: Set<String>? = null,
-    val appDrawerSearchWebEnabled: Boolean = false,
-    val appDrawerSearchSettingsEnabled: Boolean = false,
+    val appDrawerSearchCalculatorEnabled: Boolean = true,
+    val appDrawerSearchWebEnabled: Boolean = true,
+    val webSearchEngines: List<com.github.gezimos.inkos.helper.WebSearchEngine> = com.github.gezimos.inkos.helper.WebSearchHelper.DEFAULT_ENGINES,
+    val appDrawerSearchSettingsEnabled: Boolean = true,
     val appDrawerSearchMusicEnabled: Boolean = false,
     val appDrawerSearchFilesEnabled: Boolean = false,
     val appDrawerSearchHiddenAppsEnabled: Boolean = false,
+    val appDrawerSearchBookmarksEnabled: Boolean = true,
+    // Weather on Home & silent background sync
+    val showDateWeather: Boolean = false,
+    val homeWeatherCity: com.github.gezimos.inkos.data.weather.SavedCity? = null,
+    val homeWeatherSnapshot: com.github.gezimos.inkos.data.weather.WeatherSnapshot? = null,
+    val weatherTempUnit: com.github.gezimos.inkos.data.weather.TemperatureUnit = com.github.gezimos.inkos.data.weather.TemperatureUnit.CELSIUS,
+    val backgroundSyncEnabled: Boolean = true,
+    val backgroundSyncIntervalMinutes: Int = Constants.DEFAULT_BACKGROUND_SYNC_INTERVAL_MINUTES,
+    val backgroundSyncWifiOnly: Boolean = false,
 
     val labelnotificationsTextSize: Int = 0,
     val clockCustomFontPath: String? = null,
@@ -235,15 +258,19 @@ data class AppsDrawerUiState(
     val appDrawerAzFilter: Boolean = false,
     val customFontPath: String? = null,
     val appDrawerSearchEnabled: Boolean = true,
+    val appDrawerSearchAppsEnabled: Boolean = true,
     val appDrawerAutoLaunch: Boolean = true,
     val appDrawerAutoShowKeyboard: Boolean = false,
-    val appDrawerSearchContactsEnabled: Boolean = false,
+    val appDrawerSearchContactsEnabled: Boolean = true,
     val appDrawerSearchContactAccounts: Set<String>? = null,
-    val appDrawerSearchWebEnabled: Boolean = false,
-    val appDrawerSearchSettingsEnabled: Boolean = false,
+    val appDrawerSearchCalculatorEnabled: Boolean = true,
+    val appDrawerSearchWebEnabled: Boolean = true,
+    val webSearchEngines: List<com.github.gezimos.inkos.helper.WebSearchEngine> = com.github.gezimos.inkos.helper.WebSearchHelper.DEFAULT_ENGINES,
+    val appDrawerSearchSettingsEnabled: Boolean = true,
     val appDrawerSearchMusicEnabled: Boolean = false,
     val appDrawerSearchFilesEnabled: Boolean = false,
     val appDrawerSearchHiddenAppsEnabled: Boolean = false,
+    val appDrawerSearchBookmarksEnabled: Boolean = true,
     val extendHomeAppsArea: Boolean = false,
     val textIslandsShape: Int = 0,
     val drawerShowIcons: Boolean = false,
@@ -251,6 +278,7 @@ data class AppsDrawerUiState(
     val iconShape: Int = 0,
     val iconTintContrast: Int = 10,
     val selectedIconPackPackage: String = "",
+    val iconPackFallbackMode: Int = Constants.IconPackFallbackMode.AUTO,
     // Recents screen preferences
     val recentsDefaultView: Int = 0,
     val recentsUsageFilter: Int = 1,
@@ -417,6 +445,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         topWidgetMargin = prefs.topWidgetMargin,
         bottomWidgetMargin = prefs.bottomWidgetMargin,
+        homeClockDateGap = prefs.homeClockDateGap,
+        homeClockAppsGap = prefs.homeClockAppsGap,
+        homeAppsWidgetGap = prefs.homeAppsWidgetGap,
         hideHomeApps = prefs.hideHomeApps,
         dateFont = prefs.dateFont,
         dateSize = prefs.dateSize,
@@ -425,15 +456,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         appDrawerAlignment = prefs.appDrawerAlignment,
         appDrawerAzFilter = prefs.appDrawerAzFilter,
         appDrawerSearchEnabled = prefs.appDrawerSearchEnabled,
+        appDrawerSearchAppsEnabled = prefs.appDrawerSearchAppsEnabled,
         appDrawerAutoLaunch = prefs.appDrawerAutoLaunch,
         appDrawerAutoShowKeyboard = prefs.appDrawerAutoShowKeyboard,
         appDrawerSearchContactsEnabled = prefs.appDrawerSearchContactsEnabled,
         appDrawerSearchContactAccounts = prefs.appDrawerSearchContactAccounts,
+        appDrawerSearchCalculatorEnabled = prefs.appDrawerSearchCalculatorEnabled,
         appDrawerSearchWebEnabled = prefs.appDrawerSearchWebEnabled,
+        webSearchEngines = prefs.webSearchEngines,
         appDrawerSearchSettingsEnabled = prefs.appDrawerSearchSettingsEnabled,
         appDrawerSearchMusicEnabled = prefs.appDrawerSearchMusicEnabled,
         appDrawerSearchFilesEnabled = prefs.appDrawerSearchFilesEnabled,
         appDrawerSearchHiddenAppsEnabled = prefs.appDrawerSearchHiddenAppsEnabled,
+        appDrawerSearchBookmarksEnabled = prefs.appDrawerSearchBookmarksEnabled,
+        showDateWeather = prefs.showDateWeather,
+        weatherTempUnit = com.github.gezimos.inkos.data.weather.TemperatureUnit.fromStored(prefs.weatherTempUnit),
+        backgroundSyncEnabled = prefs.backgroundSyncEnabled,
+        backgroundSyncIntervalMinutes = prefs.backgroundSyncIntervalMinutes,
+        backgroundSyncWifiOnly = prefs.backgroundSyncWifiOnly,
         allCapsApps = prefs.allCapsApps,
         smallCapsApps = prefs.smallCapsApps,
         showNotificationBadge = prefs.showNotificationBadge,
@@ -449,6 +489,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         iconShape = prefs.iconShape,
         iconTintContrast = prefs.iconTintContrast,
         selectedIconPackPackage = prefs.selectedIconPackPackage,
+        iconPackFallbackMode = prefs.iconPackFallbackMode,
         // Notification Settings
         pushNotificationsEnabled = prefs.pushNotificationsEnabled,
         showNotificationText = prefs.showNotificationText,
@@ -481,6 +522,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         extendHomeAppsArea = prefs.extendHomeAppsArea,
         // Bottom widget + Android AppWidget hosting
         bottomWidgetType = prefs.bottomWidgetType,
+        homeWidgets = prefs.homeWidgets,
+        activeHomeWidgetIndex = prefs.activeHomeWidgetIndex.coerceIn(0, (prefs.homeWidgets.size - 1).coerceAtLeast(0)),
+        widgetDebugBorder = prefs.widgetDebugBorder,
+        widgetSwipeThreshold = prefs.widgetSwipeThreshold,
+        widgetLongSwipeThreshold = prefs.widgetLongSwipeThreshold,
+        widgetInfiniteScroll = prefs.widgetInfiniteScroll,
+        widgetIndicatorPosition = prefs.widgetIndicatorPosition,
         shortcutLeftIcon = prefs.shortcutLeftIcon,
         shortcutLeftAction = prefs.shortcutLeftAction,
         shortcutRightIcon = prefs.shortcutRightIcon,
@@ -622,6 +670,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             bottomWidgetHeightPx = homeUi.bottomWidgetHeightPx,
             bottomWidgetMargin = homeUi.bottomWidgetMargin,
             topWidgetMargin = homeUi.topWidgetMargin,
+            homeClockDateGap = homeUi.homeClockDateGap,
+            homeClockAppsGap = homeUi.homeClockAppsGap,
+            homeAppsWidgetGap = homeUi.homeAppsWidgetGap,
+            showStatusBar = homeUi.showStatusBar,
+            showNavigationBar = homeUi.showNavigationBar,
             pageIndicatorVisible = homeUi.pageIndicatorVisible,
             pageIndicatorColor = homeUi.textColor,
             appPadding = homeUi.textPaddingSize,
@@ -633,6 +686,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             iconShape = homeUi.iconShape,
             iconTintContrast = homeUi.iconTintContrast,
             selectedIconPackPackage = homeUi.selectedIconPackPackage,
+            iconPackFallbackMode = homeUi.iconPackFallbackMode,
             iconCodes = iconCodes,
             appTextSize = homeUi.appSize.toFloat(),
             hideHomeApps = homeUi.hideHomeApps,
@@ -659,6 +713,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             notificationCustomFontPath = homeUi.notificationCustomFontPath,
             extendHomeAppsArea = homeUi.extendHomeAppsArea,
             bottomWidgetType = homeUi.bottomWidgetType,
+            homeWidgets = homeUi.homeWidgets,
+            activeHomeWidgetIndex = homeUi.activeHomeWidgetIndex,
+            widgetDebugBorder = homeUi.widgetDebugBorder,
+            widgetSwipeThreshold = homeUi.widgetSwipeThreshold,
+            widgetLongSwipeThreshold = homeUi.widgetLongSwipeThreshold,
+            widgetInfiniteScroll = homeUi.widgetInfiniteScroll,
+            widgetIndicatorPosition = homeUi.widgetIndicatorPosition,
             showAndroidWidget = homeUi.showAndroidWidget,
             androidWidgetId = homeUi.androidWidgetId,
             androidWidgetHeight = homeUi.androidWidgetHeight,
@@ -677,7 +738,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             shortcutRightAction = homeUi.shortcutRightAction,
             shortcutPageDots = homeUi.shortcutPageDots,
             shortcutHideOutline = homeUi.shortcutHideOutline,
-            totalUsageText = formatDailyUsage(dailyUsageMs)
+            totalUsageText = formatDailyUsage(dailyUsageMs),
+            showDateWeather = homeUi.showDateWeather,
+            homeWeatherCity = homeUi.homeWeatherCity,
+            homeWeatherSnapshot = homeUi.homeWeatherSnapshot,
+            weatherTempUnit = homeUi.weatherTempUnit
         )
     }.stateIn(
         scope = viewModelScope,
@@ -753,6 +818,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             iconShape = 0,
             iconTintContrast = 10,
             selectedIconPackPackage = "",
+            iconPackFallbackMode = Constants.IconPackFallbackMode.AUTO,
             iconCodes = emptyMap(),
             clockCustomFontPath = null,
             dateCustomFontPath = null,
@@ -812,15 +878,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         newlyInstalledApps = prefs.newlyInstalledApps,
         appTheme = prefs.appTheme,
         appDrawerSearchEnabled = prefs.appDrawerSearchEnabled,
+        appDrawerSearchAppsEnabled = prefs.appDrawerSearchAppsEnabled,
         appDrawerAutoLaunch = prefs.appDrawerAutoLaunch,
         appDrawerAutoShowKeyboard = prefs.appDrawerAutoShowKeyboard,
         appDrawerSearchContactsEnabled = prefs.appDrawerSearchContactsEnabled,
         appDrawerSearchContactAccounts = prefs.appDrawerSearchContactAccounts,
+        appDrawerSearchCalculatorEnabled = prefs.appDrawerSearchCalculatorEnabled,
         appDrawerSearchWebEnabled = prefs.appDrawerSearchWebEnabled,
+        webSearchEngines = prefs.webSearchEngines,
         appDrawerSearchSettingsEnabled = prefs.appDrawerSearchSettingsEnabled,
         appDrawerSearchMusicEnabled = prefs.appDrawerSearchMusicEnabled,
         appDrawerSearchFilesEnabled = prefs.appDrawerSearchFilesEnabled,
         appDrawerSearchHiddenAppsEnabled = prefs.appDrawerSearchHiddenAppsEnabled,
+        appDrawerSearchBookmarksEnabled = prefs.appDrawerSearchBookmarksEnabled,
         extendHomeAppsArea = prefs.extendHomeAppsArea,
         textIslandsShape = prefs.textIslandsShape,
         drawerShowIcons = prefs.drawerShowIcons,
@@ -828,6 +898,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         iconShape = prefs.iconShape,
         iconTintContrast = prefs.iconTintContrast,
         selectedIconPackPackage = prefs.selectedIconPackPackage,
+        iconPackFallbackMode = prefs.iconPackFallbackMode,
         recentsDefaultView = prefs.recentsDefaultView,
         recentsUsageFilter = prefs.recentsUsageFilter,
         recentsUsageUnit = prefs.recentsUsageUnit,
@@ -849,6 +920,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // ignore
         }
         IconUtility.tintContrast = prefs.iconTintContrast / 10f
+        IconUtility.iconPackFallbackMode = prefs.iconPackFallbackMode
         if (prefs.appDrawerSortOrder != 0) {
             loadAppUsageStats()
         }
@@ -963,6 +1035,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PrefKeys.SHOW_AUDIO_WIDGET -> currentState.copy(showAudioWidget = prefs.showAudioWidgetEnabled)
             PrefKeys.SHOW_ANDROID_WIDGET -> currentState.copy(showAndroidWidget = prefs.showAndroidWidget)
             PrefKeys.BOTTOM_WIDGET_TYPE -> currentState.copy(bottomWidgetType = prefs.bottomWidgetType, showQuote = prefs.showQuote, showAndroidWidget = prefs.showAndroidWidget)
+            PrefKeys.HOME_WIDGETS_LIST -> {
+                val widgets = prefs.homeWidgets
+                val idx = prefs.activeHomeWidgetIndex.coerceIn(0, (widgets.size - 1).coerceAtLeast(0))
+                currentState.copy(homeWidgets = widgets, activeHomeWidgetIndex = idx)
+            }
+            PrefKeys.HOME_ACTIVE_WIDGET_INDEX -> {
+                val idx = prefs.activeHomeWidgetIndex.coerceIn(0, (currentState.homeWidgets.size - 1).coerceAtLeast(0))
+                currentState.copy(activeHomeWidgetIndex = idx)
+            }
+            PrefKeys.WIDGET_DEBUG_BORDER -> currentState.copy(widgetDebugBorder = prefs.widgetDebugBorder)
+            PrefKeys.WIDGET_SWIPE_THRESHOLD -> currentState.copy(widgetSwipeThreshold = prefs.widgetSwipeThreshold)
+            PrefKeys.WIDGET_LONG_SWIPE_THRESHOLD -> currentState.copy(widgetLongSwipeThreshold = prefs.widgetLongSwipeThreshold)
+            PrefKeys.WIDGET_INFINITE_SCROLL -> currentState.copy(widgetInfiniteScroll = prefs.widgetInfiniteScroll)
+            PrefKeys.WIDGET_INDICATOR_POSITION -> currentState.copy(widgetIndicatorPosition = prefs.widgetIndicatorPosition)
             PrefKeys.ANDROID_WIDGET_ID -> currentState.copy(androidWidgetId = prefs.androidWidgetId)
             PrefKeys.ANDROID_WIDGET_HEIGHT -> currentState.copy(androidWidgetHeight = prefs.androidWidgetHeight)
             PrefKeys.ANDROID_WIDGET_MARGIN_START -> currentState.copy(androidWidgetMarginStart = prefs.androidWidgetMarginStart)
@@ -986,6 +1072,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PrefKeys.HOME_APPS_Y_OFFSET -> currentState.copy(homeAppsYOffset = prefs.homeAppsYOffset)
             PrefKeys.TOP_WIDGET_MARGIN -> currentState.copy(topWidgetMargin = prefs.topWidgetMargin)
             PrefKeys.BOTTOM_WIDGET_MARGIN -> currentState.copy(bottomWidgetMargin = prefs.bottomWidgetMargin)
+            PrefKeys.HOME_CLOCK_DATE_GAP -> currentState.copy(homeClockDateGap = prefs.homeClockDateGap)
+            PrefKeys.HOME_CLOCK_APPS_GAP -> currentState.copy(homeClockAppsGap = prefs.homeClockAppsGap)
+            PrefKeys.HOME_APPS_WIDGET_GAP -> currentState.copy(homeAppsWidgetGap = prefs.homeAppsWidgetGap)
             PrefKeys.HIDE_HOME_APPS -> currentState.copy(hideHomeApps = prefs.hideHomeApps)
             PrefKeys.DATE_FONT -> currentState.copy(dateFont = prefs.dateFont)
             PrefKeys.DATE_SIZE_TEXT -> currentState.copy(dateSize = prefs.dateSize)
@@ -995,6 +1084,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PrefKeys.APP_DRAWER_AZ_FILTER -> currentState.copy(appDrawerAzFilter = prefs.appDrawerAzFilter)
             
             PrefKeys.APP_DRAWER_SEARCH_ENABLED -> currentState.copy(appDrawerSearchEnabled = prefs.appDrawerSearchEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_APPS -> currentState.copy(appDrawerSearchAppsEnabled = prefs.appDrawerSearchAppsEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_CALCULATOR -> currentState.copy(appDrawerSearchCalculatorEnabled = prefs.appDrawerSearchCalculatorEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_WEB_ENGINES -> currentState.copy(webSearchEngines = prefs.webSearchEngines)
             PrefKeys.APP_DRAWER_SEARCH_HIDDEN_APPS -> currentState.copy(appDrawerSearchHiddenAppsEnabled = prefs.appDrawerSearchHiddenAppsEnabled)
             PrefKeys.APP_DRAWER_AUTO_LAUNCH -> currentState.copy(appDrawerAutoLaunch = prefs.appDrawerAutoLaunch)
             PrefKeys.APP_DRAWER_AUTO_SHOW_KEYBOARD -> currentState.copy(appDrawerAutoShowKeyboard = prefs.appDrawerAutoShowKeyboard)
@@ -1008,6 +1100,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PrefKeys.TEXT_ISLANDS -> currentState.copy(textIslands = prefs.textIslands)
             PrefKeys.TEXT_ISLANDS_INVERTED -> currentState.copy(textIslandsInverted = prefs.textIslandsInverted)
             PrefKeys.TEXT_ISLANDS_SHAPE -> currentState.copy(textIslandsShape = prefs.textIslandsShape)
+            PrefKeys.SHOW_DATE_WEATHER -> {
+                refreshHomeWeatherCache()
+                currentState.copy(showDateWeather = prefs.showDateWeather)
+            }
+            PrefKeys.APP_DRAWER_SEARCH_BOOKMARKS -> currentState.copy(appDrawerSearchBookmarksEnabled = prefs.appDrawerSearchBookmarksEnabled)
+            PrefKeys.BACKGROUND_SYNC_ENABLED -> currentState.copy(backgroundSyncEnabled = prefs.backgroundSyncEnabled)
+            PrefKeys.BACKGROUND_SYNC_INTERVAL_MINUTES -> currentState.copy(backgroundSyncIntervalMinutes = prefs.backgroundSyncIntervalMinutes)
+            PrefKeys.BACKGROUND_SYNC_WIFI_ONLY -> currentState.copy(backgroundSyncWifiOnly = prefs.backgroundSyncWifiOnly)
+            PrefKeys.WEATHER_CITIES_JSON,
+            PrefKeys.WEATHER_ACTIVE_CITY_ID,
+            PrefKeys.WEATHER_PROVIDER,
+            PrefKeys.WEATHER_TEMP_UNIT,
+            PrefKeys.WEATHER_LAST_SYNC_AT -> {
+                refreshHomeWeatherCache()
+                currentState.copy(
+                    weatherTempUnit = com.github.gezimos.inkos.data.weather.TemperatureUnit.fromStored(prefs.weatherTempUnit)
+                )
+            }
             PrefKeys.SHOW_ICONS -> currentState.copy(showIcons = prefs.showIcons)
             else -> currentState
         }
@@ -1047,17 +1157,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 clearAppsPerPageCache()
                 currentAppsState.copy(appDrawerSearchEnabled = prefs.appDrawerSearchEnabled)
             }
+            PrefKeys.APP_DRAWER_SEARCH_APPS -> currentAppsState.copy(appDrawerSearchAppsEnabled = prefs.appDrawerSearchAppsEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_CALCULATOR -> currentAppsState.copy(appDrawerSearchCalculatorEnabled = prefs.appDrawerSearchCalculatorEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_WEB_ENGINES -> currentAppsState.copy(webSearchEngines = prefs.webSearchEngines)
             PrefKeys.APP_DRAWER_AUTO_LAUNCH -> currentAppsState.copy(appDrawerAutoLaunch = prefs.appDrawerAutoLaunch)
             PrefKeys.APP_DRAWER_AUTO_SHOW_KEYBOARD -> currentAppsState.copy(appDrawerAutoShowKeyboard = prefs.appDrawerAutoShowKeyboard)
             PrefKeys.APP_DRAWER_SEARCH_HIDDEN_APPS -> currentAppsState.copy(appDrawerSearchHiddenAppsEnabled = prefs.appDrawerSearchHiddenAppsEnabled)
+            PrefKeys.APP_DRAWER_SEARCH_BOOKMARKS -> currentAppsState.copy(appDrawerSearchBookmarksEnabled = prefs.appDrawerSearchBookmarksEnabled)
             PrefKeys.TEXT_ISLANDS_SHAPE -> currentAppsState.copy(textIslandsShape = prefs.textIslandsShape)
             PrefKeys.DRAWER_SHOW_ICONS -> currentAppsState.copy(drawerShowIcons = prefs.drawerShowIcons)
-            PrefKeys.SHOW_ICONS -> currentAppsState.copy(iconSourceMode = prefs.iconSourceMode, selectedIconPackPackage = prefs.selectedIconPackPackage)
+            PrefKeys.SHOW_ICONS -> currentAppsState.copy(
+                iconSourceMode = prefs.iconSourceMode,
+                selectedIconPackPackage = prefs.selectedIconPackPackage,
+                iconPackFallbackMode = prefs.iconPackFallbackMode
+            )
+            PrefKeys.ICON_PACK_FALLBACK_MODE -> {
+                IconUtility.iconPackFallbackMode = prefs.iconPackFallbackMode
+                currentAppsState.copy(iconPackFallbackMode = prefs.iconPackFallbackMode)
+            }
             else -> currentAppsState
         }
     }
 
     init {
+        refreshHomeWeatherCache()
         viewModelScope.launch {
             prefs.preferenceChangeFlow.collect { key ->
                 try {
@@ -1065,6 +1188,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (_: Exception) {
                     // ignore
                 }
+            }
+        }
+    }
+
+    fun refreshHomeWeatherCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val repo = com.github.gezimos.inkos.data.weather.WeatherRepository(appContext)
+                val city = repo.getActiveCity()
+                val provider = repo.getProvider()
+                val snapshot = city?.let { repo.loadCachedSnapshot(it.id, provider) }
+                val tempUnit = repo.getTemperatureUnit()
+                _homeUiState.value = _homeUiState.value.copy(
+                    homeWeatherCity = city,
+                    homeWeatherSnapshot = snapshot,
+                    weatherTempUnit = tempUnit
+                )
+            } catch (_: Exception) {
+                // Keep previous cached state on read error
             }
         }
     }
@@ -1449,15 +1591,240 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.showAudioWidgetEnabled = visibility
     }
 
-    fun setBottomWidgetType(type: String) {
-        prefs.bottomWidgetType = type
+    private fun applyHomeWidgets(
+        widgets: List<com.github.gezimos.inkos.data.HomeWidgetEntry>,
+        requestedIndex: Int
+    ) {
+        val clampedIndex = if (widgets.isEmpty()) 0 else requestedIndex.coerceIn(0, widgets.lastIndex)
+        val activeEntry = widgets.getOrNull(clampedIndex)
+        val activeType = activeEntry?.kind?.toBottomWidgetTypeValue()
+            ?: Constants.BottomWidgetType.Disabled.value
+
+        prefs.homeWidgets = widgets
+        prefs.activeHomeWidgetIndex = clampedIndex
+        prefs.bottomWidgetType = activeType
+        if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET) {
+            prefs.androidWidgetId = activeEntry.androidWidgetId
+            prefs.androidWidgetHeight = activeEntry.androidWidgetHeight
+            prefs.androidWidgetMarginStart = activeEntry.androidWidgetMarginStart
+            prefs.androidWidgetMarginEnd = activeEntry.androidWidgetMarginEnd
+        }
+
         _homeUiState.value = _homeUiState.value.copy(
-            bottomWidgetType = type,
-            showQuote = type == Constants.BottomWidgetType.Quote.value,
-            showAndroidWidget = type == Constants.BottomWidgetType.AndroidWidget.value
+            homeWidgets = widgets,
+            activeHomeWidgetIndex = clampedIndex,
+            bottomWidgetType = activeType,
+            showQuote = activeType == Constants.BottomWidgetType.Quote.value,
+            showAndroidWidget = activeType == Constants.BottomWidgetType.AndroidWidget.value,
+            androidWidgetId = if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET) activeEntry.androidWidgetId else _homeUiState.value.androidWidgetId,
+            androidWidgetHeight = if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET) activeEntry.androidWidgetHeight else _homeUiState.value.androidWidgetHeight,
+            androidWidgetMarginStart = if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET) activeEntry.androidWidgetMarginStart else _homeUiState.value.androidWidgetMarginStart,
+            androidWidgetMarginEnd = if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET) activeEntry.androidWidgetMarginEnd else _homeUiState.value.androidWidgetMarginEnd
         )
-        if (type == Constants.BottomWidgetType.TotalUsage.value) {
+
+        if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.TOTAL_USAGE) {
             loadDailyTotalUsage()
+        } else if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.EVENTS) {
+            refreshEvents(appContext)
+        }
+    }
+
+    fun addHomeWidget(
+        entry: com.github.gezimos.inkos.data.HomeWidgetEntry,
+        makeActive: Boolean = true
+    ) {
+        val current = _homeUiState.value.homeWidgets.toMutableList()
+        current.add(entry)
+        val targetIndex = if (makeActive) current.lastIndex else _homeUiState.value.activeHomeWidgetIndex
+        applyHomeWidgets(current, targetIndex)
+    }
+
+    fun updateHomeWidget(entry: com.github.gezimos.inkos.data.HomeWidgetEntry) {
+        val current = _homeUiState.value.homeWidgets.toMutableList()
+        val idx = current.indexOfFirst { it.id == entry.id }
+        if (idx == -1) return
+        current[idx] = entry
+        applyHomeWidgets(current, _homeUiState.value.activeHomeWidgetIndex)
+    }
+
+    fun removeHomeWidget(entryId: String) {
+        val current = _homeUiState.value.homeWidgets.toMutableList()
+        val idx = current.indexOfFirst { it.id == entryId }
+        if (idx == -1) return
+        val removed = current.removeAt(idx)
+        if (removed.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET && removed.androidWidgetId != -1) {
+            com.github.gezimos.inkos.helper.AppWidgetHelper.getInstance(appContext)
+                .removeWidgetById(removed.androidWidgetId)
+        }
+        if (removed.kind == com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUT_SPACE) {
+            com.github.gezimos.inkos.helper.ShortcutSpaceHelper.cleanupSpaceImages(removed.shortcutSpace)
+        }
+        val currentIdx = _homeUiState.value.activeHomeWidgetIndex
+        val newIdx = when {
+            current.isEmpty() -> 0
+            idx < currentIdx -> (currentIdx - 1).coerceAtLeast(0)
+            else -> currentIdx.coerceAtMost(current.lastIndex)
+        }
+        applyHomeWidgets(current, newIdx)
+    }
+
+    fun moveHomeWidget(fromIndex: Int, toIndex: Int) {
+        val current = _homeUiState.value.homeWidgets.toMutableList()
+        if (fromIndex !in current.indices || toIndex !in current.indices || fromIndex == toIndex) return
+        val activeId = current.getOrNull(_homeUiState.value.activeHomeWidgetIndex)?.id
+        val item = current.removeAt(fromIndex)
+        current.add(toIndex, item)
+        val newActiveIdx = activeId?.let { id -> current.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+            ?: _homeUiState.value.activeHomeWidgetIndex
+        applyHomeWidgets(current, newActiveIdx)
+    }
+
+    fun setActiveHomeWidgetIndex(index: Int) {
+        val widgets = _homeUiState.value.homeWidgets
+        if (widgets.isEmpty()) return
+        applyHomeWidgets(widgets, index)
+    }
+
+    fun nextHomeWidget() {
+        val widgets = _homeUiState.value.homeWidgets
+        if (widgets.size <= 1) return
+        val current = _homeUiState.value.activeHomeWidgetIndex
+        val next = com.github.gezimos.inkos.data.HomeWidgetNavigator.nextIndex(
+            current = current,
+            size = widgets.size,
+            infinite = _homeUiState.value.widgetInfiniteScroll
+        )
+        if (next != current) {
+            applyHomeWidgets(widgets, next)
+        }
+    }
+
+    fun previousHomeWidget() {
+        val widgets = _homeUiState.value.homeWidgets
+        if (widgets.size <= 1) return
+        val current = _homeUiState.value.activeHomeWidgetIndex
+        val prev = com.github.gezimos.inkos.data.HomeWidgetNavigator.previousIndex(
+            current = current,
+            size = widgets.size,
+            infinite = _homeUiState.value.widgetInfiniteScroll
+        )
+        if (prev != current) {
+            applyHomeWidgets(widgets, prev)
+        }
+    }
+
+    fun setWidgetDebugBorder(enabled: Boolean) {
+        prefs.widgetDebugBorder = enabled
+        _homeUiState.value = _homeUiState.value.copy(widgetDebugBorder = enabled)
+    }
+
+    fun setWidgetSwipeThreshold(thresholdDp: Int) {
+        val clampedShort = thresholdDp.coerceIn(
+            Constants.MIN_WIDGET_SWIPE_THRESHOLD,
+            Constants.MAX_WIDGET_SWIPE_THRESHOLD
+        )
+        val minLong = (clampedShort + Constants.MIN_WIDGET_LONG_SWIPE_GAP)
+            .coerceAtMost(Constants.MAX_WIDGET_LONG_SWIPE_THRESHOLD)
+        val adjustedLong = _homeUiState.value.widgetLongSwipeThreshold.coerceAtLeast(minLong)
+        prefs.widgetSwipeThreshold = clampedShort
+        if (adjustedLong != _homeUiState.value.widgetLongSwipeThreshold) {
+            prefs.widgetLongSwipeThreshold = adjustedLong
+        }
+        _homeUiState.value = _homeUiState.value.copy(
+            widgetSwipeThreshold = clampedShort,
+            widgetLongSwipeThreshold = adjustedLong
+        )
+    }
+
+    fun setWidgetLongSwipeThreshold(thresholdDp: Int) {
+        val minLong = (_homeUiState.value.widgetSwipeThreshold + Constants.MIN_WIDGET_LONG_SWIPE_GAP)
+            .coerceIn(Constants.MIN_WIDGET_LONG_SWIPE_THRESHOLD, Constants.MAX_WIDGET_LONG_SWIPE_THRESHOLD)
+        val clampedLong = thresholdDp.coerceIn(minLong, Constants.MAX_WIDGET_LONG_SWIPE_THRESHOLD)
+        prefs.widgetLongSwipeThreshold = clampedLong
+        _homeUiState.value = _homeUiState.value.copy(widgetLongSwipeThreshold = clampedLong)
+    }
+
+    fun setWidgetInfiniteScroll(enabled: Boolean) {
+        prefs.widgetInfiniteScroll = enabled
+        _homeUiState.value = _homeUiState.value.copy(widgetInfiniteScroll = enabled)
+    }
+
+    fun setWidgetIndicatorPosition(position: com.github.gezimos.inkos.data.WidgetIndicatorPosition) {
+        prefs.widgetIndicatorPosition = position
+        _homeUiState.value = _homeUiState.value.copy(widgetIndicatorPosition = position)
+    }
+
+    fun updateAndroidWidgetGeometry(entryId: String, height: Int, marginStart: Int, marginEnd: Int) {
+        val current = _homeUiState.value.homeWidgets.toMutableList()
+        val idx = current.indexOfFirst { it.id == entryId }
+        if (idx == -1) return
+        val clampedH = height.coerceIn(Constants.MIN_ANDROID_WIDGET_HEIGHT, Constants.MAX_ANDROID_WIDGET_HEIGHT)
+        val clampedStart = marginStart.coerceIn(0, Constants.MAX_ANDROID_WIDGET_MARGIN)
+        val clampedEnd = marginEnd.coerceIn(0, Constants.MAX_ANDROID_WIDGET_MARGIN)
+        current[idx] = current[idx].copy(
+            androidWidgetHeight = clampedH,
+            androidWidgetMarginStart = clampedStart,
+            androidWidgetMarginEnd = clampedEnd
+        )
+        applyHomeWidgets(current, _homeUiState.value.activeHomeWidgetIndex)
+    }
+
+    fun setBottomWidgetType(type: String) {
+        val currentWidgets = _homeUiState.value.homeWidgets.toMutableList()
+        if (type == Constants.BottomWidgetType.Disabled.value) {
+            // Clear all widgets when explicitly disabled from legacy picker
+            currentWidgets.forEach { entry ->
+                if (entry.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET && entry.androidWidgetId != -1) {
+                    com.github.gezimos.inkos.helper.AppWidgetHelper.getInstance(appContext)
+                        .removeWidgetById(entry.androidWidgetId)
+                }
+            }
+            applyHomeWidgets(emptyList(), 0)
+            return
+        }
+        val kind = com.github.gezimos.inkos.data.HomeWidgetKind.fromBottomWidgetTypeValue(type)
+        if (kind == null) {
+            prefs.bottomWidgetType = type
+            _homeUiState.value = _homeUiState.value.copy(bottomWidgetType = type)
+            return
+        }
+        if (currentWidgets.isEmpty()) {
+            val newEntry = when (kind) {
+                com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET ->
+                    com.github.gezimos.inkos.data.HomeWidgetSerializer.newAndroidWidget(
+                        widgetId = prefs.androidWidgetId,
+                        label = com.github.gezimos.inkos.helper.AppWidgetHelper.getInstance(appContext).getCurrentWidgetLabel().orEmpty(),
+                        height = prefs.androidWidgetHeight,
+                        marginStart = prefs.androidWidgetMarginStart,
+                        marginEnd = prefs.androidWidgetMarginEnd
+                    )
+                com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUT_SPACE ->
+                    com.github.gezimos.inkos.data.HomeWidgetSerializer.newShortcutSpace()
+                else -> com.github.gezimos.inkos.data.HomeWidgetSerializer.newSystemWidget(kind)
+            }
+            applyHomeWidgets(listOf(newEntry), 0)
+        } else {
+            val activeIdx = _homeUiState.value.activeHomeWidgetIndex.coerceIn(0, currentWidgets.lastIndex)
+            val existing = currentWidgets[activeIdx]
+            if (existing.kind == kind) {
+                applyHomeWidgets(currentWidgets, activeIdx)
+            } else {
+                val replacement = when (kind) {
+                    com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET ->
+                        com.github.gezimos.inkos.data.HomeWidgetSerializer.newAndroidWidget(
+                            widgetId = prefs.androidWidgetId,
+                            label = com.github.gezimos.inkos.helper.AppWidgetHelper.getInstance(appContext).getCurrentWidgetLabel().orEmpty(),
+                            height = prefs.androidWidgetHeight,
+                            marginStart = prefs.androidWidgetMarginStart,
+                            marginEnd = prefs.androidWidgetMarginEnd
+                        )
+                    com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUT_SPACE ->
+                        com.github.gezimos.inkos.data.HomeWidgetSerializer.newShortcutSpace()
+                    else -> com.github.gezimos.inkos.data.HomeWidgetSerializer.newSystemWidget(kind)
+                }
+                currentWidgets[activeIdx] = replacement
+                applyHomeWidgets(currentWidgets, activeIdx)
+            }
         }
     }
 
@@ -1892,9 +2259,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             activityClass = app.activityClass,
                             userHandle = app.user,
                             shortcutId = app.shortcutId,
-                            tintArgb = if (iconMode == 4 || iconMode == 5 || iconMode == 6) prefs.textColor else 0,
+                            tintArgb = if (iconMode == 3 || iconMode == 4 || iconMode == 5 || iconMode == 6) prefs.textColor else 0,
                             iconShapeId = prefs.iconShape,
-                            bgArgb = if (iconMode == 6) prefs.backgroundColor else 0
+                            bgArgb = if (iconMode == 3 || iconMode == 6) prefs.backgroundColor else 0
                         )
                     } catch (_: Exception) {}
                 }
@@ -2003,6 +2370,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         recomputeMaxYOffset()
     }
 
+    fun setHomeClockDateGap(gap: Int) {
+        val clamped = gap.coerceIn(0, Constants.MAX_CLOCK_DATE_GAP)
+        prefs.homeClockDateGap = clamped
+        _homeUiState.value = _homeUiState.value.copy(homeClockDateGap = clamped)
+    }
+
+    fun setHomeClockAppsGap(gap: Int) {
+        val clamped = gap.coerceIn(0, Constants.MAX_CLOCK_APPS_GAP)
+        prefs.homeClockAppsGap = clamped
+        _homeUiState.value = _homeUiState.value.copy(homeClockAppsGap = clamped)
+    }
+
+    fun setHomeAppsWidgetGap(gap: Int) {
+        val clamped = gap.coerceIn(0, Constants.MAX_APPS_WIDGET_GAP)
+        prefs.homeAppsWidgetGap = clamped
+        _homeUiState.value = _homeUiState.value.copy(homeAppsWidgetGap = clamped)
+    }
+
     fun setPageIndicatorVisible(visible: Boolean) {
         prefs.homePager = visible
         _homeUiState.value = _homeUiState.value.copy(pageIndicatorVisible = visible)
@@ -2038,6 +2423,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _homeUiState.value = _homeUiState.value.copy(iconSourceMode = mode)
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(iconSourceMode = mode)
         IconUtility.clearCache()
+        viewModelScope.launch(Dispatchers.Default) { preWarmDrawerIcons() }
     }
 
     fun setIconShape(shape: Int) {
@@ -2060,6 +2446,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _homeUiState.value = _homeUiState.value.copy(selectedIconPackPackage = pkg)
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(selectedIconPackPackage = pkg)
         IconUtility.clearCache()
+        viewModelScope.launch(Dispatchers.Default) { preWarmDrawerIcons() }
+    }
+
+    fun setIconPackFallbackMode(mode: Int) {
+        val clamped = Constants.IconPackFallbackMode.clamp(mode)
+        prefs.iconPackFallbackMode = clamped
+        IconUtility.iconPackFallbackMode = clamped
+        IconUtility.clearCache()
+        _homeUiState.value = _homeUiState.value.copy(iconPackFallbackMode = clamped)
+        _appsDrawerUiState.value = _appsDrawerUiState.value.copy(iconPackFallbackMode = clamped)
+        prefs.triggerForceRefreshHome()
+        viewModelScope.launch(Dispatchers.Default) { preWarmDrawerIcons() }
     }
 
     fun setDrawerShowIcons(enabled: Boolean) {
@@ -2146,7 +2544,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (screenHDp <= 0) return
         val density = appContext.resources.displayMetrics.density
         val bottomWidgetDp = (state.bottomWidgetHeightPx / density).toInt()
-        val max = ((screenHDp / 2) - bottomWidgetDp - state.bottomWidgetMargin)
+        val effectiveBottomDp = bottomWidgetDp.coerceAtMost(80)
+        val max = ((screenHDp / 2) - effectiveBottomDp - state.bottomWidgetMargin)
             .coerceIn(0, Constants.MAX_HOME_APPS_Y_OFFSET)
         if (state.maxHomeAppsYOffset != max) {
             val newOffset = state.homeAppsYOffset.coerceAtMost(max)
@@ -2335,6 +2734,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerAutoLaunch = enabled)
     }
 
+    fun setAppDrawerSearchAppsEnabled(enabled: Boolean) {
+        prefs.appDrawerSearchAppsEnabled = enabled
+        _homeUiState.value = _homeUiState.value.copy(appDrawerSearchAppsEnabled = enabled)
+        _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchAppsEnabled = enabled)
+    }
+
     fun setAppDrawerSearchContactsEnabled(enabled: Boolean) {
         prefs.appDrawerSearchContactsEnabled = enabled
         _homeUiState.value = _homeUiState.value.copy(appDrawerSearchContactsEnabled = enabled)
@@ -2347,10 +2752,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchContactAccounts = accounts)
     }
 
+    fun setAppDrawerSearchCalculatorEnabled(enabled: Boolean) {
+        prefs.appDrawerSearchCalculatorEnabled = enabled
+        _homeUiState.value = _homeUiState.value.copy(appDrawerSearchCalculatorEnabled = enabled)
+        _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchCalculatorEnabled = enabled)
+    }
+
     fun setAppDrawerSearchWebEnabled(enabled: Boolean) {
         prefs.appDrawerSearchWebEnabled = enabled
         _homeUiState.value = _homeUiState.value.copy(appDrawerSearchWebEnabled = enabled)
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchWebEnabled = enabled)
+    }
+
+    fun setWebSearchEngines(engines: List<com.github.gezimos.inkos.helper.WebSearchEngine>) {
+        prefs.webSearchEngines = engines
+        _homeUiState.value = _homeUiState.value.copy(webSearchEngines = engines)
+        _appsDrawerUiState.value = _appsDrawerUiState.value.copy(webSearchEngines = engines)
+    }
+
+    fun toggleWebSearchEngine(engineId: String, enabled: Boolean) {
+        val updated = prefs.webSearchEngines.map { engine ->
+            if (engine.id == engineId) engine.copy(enabled = enabled) else engine
+        }
+        setWebSearchEngines(updated)
+    }
+
+    fun addCustomWebSearchEngine(name: String, urlTemplate: String): Boolean {
+        val newEngine = com.github.gezimos.inkos.helper.WebSearchHelper.createCustomEngine(name, urlTemplate)
+            ?: return false
+        setWebSearchEngines(prefs.webSearchEngines + newEngine)
+        return true
+    }
+
+    fun removeWebSearchEngine(engineId: String) {
+        val updated = prefs.webSearchEngines.filterNot { it.id == engineId && it.isCustom }
+        setWebSearchEngines(updated)
+    }
+
+    fun setPrimaryWebSearchEngine(engineId: String) {
+        val current = prefs.webSearchEngines
+        val target = current.find { it.id == engineId } ?: return
+        val updated = listOf(target.copy(enabled = true)) + current.filterNot { it.id == engineId }
+        setWebSearchEngines(updated)
     }
 
     fun setAppDrawerSearchSettingsEnabled(enabled: Boolean) {
@@ -2375,6 +2818,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.appDrawerSearchHiddenAppsEnabled = enabled
         _homeUiState.value = _homeUiState.value.copy(appDrawerSearchHiddenAppsEnabled = enabled)
         _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchHiddenAppsEnabled = enabled)
+    }
+
+    fun setAppDrawerSearchBookmarksEnabled(enabled: Boolean) {
+        prefs.appDrawerSearchBookmarksEnabled = enabled
+        _homeUiState.value = _homeUiState.value.copy(appDrawerSearchBookmarksEnabled = enabled)
+        _appsDrawerUiState.value = _appsDrawerUiState.value.copy(appDrawerSearchBookmarksEnabled = enabled)
+    }
+
+    fun setShowDateWeather(enabled: Boolean) {
+        prefs.showDateWeather = enabled
+        _homeUiState.value = _homeUiState.value.copy(showDateWeather = enabled)
+        if (enabled) refreshHomeWeatherCache()
+    }
+
+    fun setBackgroundSyncEnabled(enabled: Boolean) {
+        prefs.backgroundSyncEnabled = enabled
+        _homeUiState.value = _homeUiState.value.copy(backgroundSyncEnabled = enabled)
+        com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.scheduleOrCancel(appContext, prefs)
+    }
+
+    fun setBackgroundSyncIntervalMinutes(minutes: Int) {
+        prefs.backgroundSyncIntervalMinutes = minutes
+        _homeUiState.value = _homeUiState.value.copy(backgroundSyncIntervalMinutes = minutes)
+        com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.scheduleOrCancel(appContext, prefs)
+    }
+
+    fun setBackgroundSyncWifiOnly(wifiOnly: Boolean) {
+        prefs.backgroundSyncWifiOnly = wifiOnly
+        _homeUiState.value = _homeUiState.value.copy(backgroundSyncWifiOnly = wifiOnly)
+        com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.scheduleOrCancel(appContext, prefs)
     }
 
     // ---------------------- Font / Text setters ----------------------

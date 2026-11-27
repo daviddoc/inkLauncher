@@ -426,7 +426,7 @@ fun HubScreen(
     val selectedIconPack = prefs.selectedIconPackPackage
     val tintColor = Theme.colors.text
     val tintArgb = remember(tintColor, iconSourceMode) {
-        if (IconShapeUtility.isTintedMode(iconSourceMode)) tintColor.toArgb() else 0
+        if (IconShapeUtility.isTintedMode(iconSourceMode) || iconSourceMode == 3) tintColor.toArgb() else 0
     }
 
     val rawNotifications by NotificationService.sbnState.collectAsState(initial = emptyList())
@@ -1003,7 +1003,8 @@ private fun HubNotificationItem(
             context, packageName, iconSourceMode, selectedIconPack, iconSizePx,
             tintArgb = tintArgb, iconShapeId = prefs.iconShape,
             iconTintContrast = prefs.iconTintContrast,
-            bgArgb = if (iconSourceMode == 6) Theme.colors.background.toArgb() else 0
+            bgArgb = if (iconSourceMode == 6 || iconSourceMode == 3) Theme.colors.background.toArgb() else 0,
+            iconPackFallbackMode = prefs.iconPackFallbackMode
         )
     } else null
 

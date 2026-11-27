@@ -73,6 +73,10 @@ object Constants {
     const val ACTION_OPEN_HUB = "com.github.gezimos.inkos.action.OPEN_HUB"
     const val ACTION_OPEN_RECENTS = "com.github.gezimos.inkos.action.OPEN_RECENTS"
     const val ACTION_OPEN_SETTINGS = "com.github.gezimos.inkos.action.OPEN_SETTINGS"
+    const val ACTION_OPEN_BOOKMARKS = "com.github.gezimos.inkos.action.OPEN_BOOKMARKS"
+    const val ACTION_OPEN_WEATHER = "com.github.gezimos.inkos.action.OPEN_WEATHER"
+
+    const val DEFAULT_BOOKMARKS_URL = "https://daviddoc.codefloe.page/doc_apps/index.html"
 
 
     const val INTERNAL_CONTACT_PREFIX = "com.inkos.contact."
@@ -80,6 +84,15 @@ object Constants {
     const val INTERNAL_SETTINGS = "com.inkos.settings"
     const val INTERNAL_MUSIC = "com.inkos.music"
     const val INTERNAL_FILES = "com.inkos.files"
+    const val INTERNAL_CALCULATOR = "com.inkos.calculator"
+    const val INTERNAL_BOOKMARK_PREFIX = "com.inkos.bookmark."
+    const val INTERNAL_QUICK_ACTION_PREFIX = "com.inkos.quickaction."
+    const val QUICK_ACTION_WEATHER = "weather"
+    const val QUICK_ACTION_BOOKMARKS = "bookmarks"
+
+    // Background sync defaults (WorkManager)
+    const val DEFAULT_BACKGROUND_SYNC_INTERVAL_MINUTES = 60
+    val BACKGROUND_SYNC_INTERVAL_OPTIONS = listOf(30, 60, 180, 360)
 
     // Separators
     const val SEPARATOR_EMPTY = "com.inkos.separator.empty"
@@ -87,9 +100,21 @@ object Constants {
     const val SEPARATOR_DOTS = "com.inkos.separator.dots"
     fun isSeparator(pkg: String) = pkg.startsWith("com.inkos.separator.")
 
-    // Max widget margins
+    // Max widget margins & home vertical spacing gaps
     const val MAX_TOP_WIDGET_MARGIN = 200
     const val MAX_BOTTOM_WIDGET_MARGIN = 200
+    const val MAX_CLOCK_DATE_GAP = 48
+    const val MAX_CLOCK_APPS_GAP = 240
+    const val MAX_APPS_WIDGET_GAP = 200
+
+    // Home widget swipe gesture bounds (dp)
+    const val MIN_WIDGET_SWIPE_THRESHOLD = 36
+    const val MAX_WIDGET_SWIPE_THRESHOLD = 200
+    const val DEFAULT_WIDGET_SWIPE_THRESHOLD = 72
+    const val MIN_WIDGET_LONG_SWIPE_GAP = 48
+    const val MIN_WIDGET_LONG_SWIPE_THRESHOLD = 100
+    const val MAX_WIDGET_LONG_SWIPE_THRESHOLD = 320
+    const val DEFAULT_WIDGET_LONG_SWIPE_THRESHOLD = 180
 
     // Android AppWidget hosting defaults
     const val DEFAULT_ANDROID_WIDGET_HEIGHT = 120
@@ -155,7 +180,11 @@ object Constants {
         const val APP_DRAWER_SIZE = "APP_DRAWER_SIZE"
         const val APP_DRAWER_GAP = "APP_DRAWER_GAP"
         const val APP_DRAWER_SEARCH_ENABLED = "APP_DRAWER_SEARCH_ENABLED"
+        const val APP_DRAWER_SEARCH_APPS = "APP_DRAWER_SEARCH_APPS"
+        const val APP_DRAWER_SEARCH_CALCULATOR = "APP_DRAWER_SEARCH_CALCULATOR"
+        const val APP_DRAWER_SEARCH_WEB_ENGINES = "APP_DRAWER_SEARCH_WEB_ENGINES"
         const val APP_DRAWER_SEARCH_HIDDEN_APPS = "APP_DRAWER_SEARCH_HIDDEN_APPS"
+        const val APP_DRAWER_SEARCH_BOOKMARKS = "APP_DRAWER_SEARCH_BOOKMARKS"
         const val APP_DRAWER_AUTO_LAUNCH = "APP_DRAWER_AUTO_LAUNCH"
         const val APP_DRAWER_AUTO_SHOW_KEYBOARD = "APP_DRAWER_AUTO_SHOW_KEYBOARD"
         const val TEXT_ISLANDS = "TEXT_ISLANDS"
@@ -194,6 +223,45 @@ object Constants {
         const val SHORTCUT_RIGHT_ICON = "SHORTCUT_RIGHT_ICON"
         const val SHORTCUT_RIGHT_ACTION = "SHORTCUT_RIGHT_ACTION"
         const val SHORTCUT_PAGE_DOTS = "SHORTCUT_PAGE_DOTS"
+        const val HOME_WIDGETS_LIST = "HOME_WIDGETS_LIST"
+        const val HOME_ACTIVE_WIDGET_INDEX = "HOME_ACTIVE_WIDGET_INDEX"
+        const val WIDGET_DEBUG_BORDER = "WIDGET_DEBUG_BORDER"
+        const val WIDGET_SWIPE_THRESHOLD = "WIDGET_SWIPE_THRESHOLD"
+        const val WIDGET_LONG_SWIPE_THRESHOLD = "WIDGET_LONG_SWIPE_THRESHOLD"
+        const val WIDGET_INFINITE_SCROLL = "WIDGET_INFINITE_SCROLL"
+        const val WIDGET_INDICATOR_POSITION = "WIDGET_INDICATOR_POSITION"
+        const val HOME_CLOCK_DATE_GAP = "home_clock_date_gap"
+        const val HOME_CLOCK_APPS_GAP = "home_clock_apps_gap"
+        const val HOME_APPS_WIDGET_GAP = "home_apps_widget_gap"
+        const val BOOKMARKS_URL = "bookmarks_url"
+        const val BOOKMARKS_SHOW_FOLDER_ICONS = "bookmarks_show_folder_icons"
+        const val BOOKMARKS_SHOW_BOOKMARK_ICONS = "bookmarks_show_bookmark_icons"
+        const val BOOKMARKS_LAST_SYNC_AT = "bookmarks_last_sync_at"
+        const val BOOKMARKS_SAVED_AT = "bookmarks_saved_at"
+        const val WEATHER_CITIES_JSON = "weather_cities_json"
+        const val WEATHER_ACTIVE_CITY_ID = "weather_active_city_id"
+        const val WEATHER_TEMP_UNIT = "weather_temp_unit"
+        const val WEATHER_WIND_UNIT = "weather_wind_unit"
+        const val WEATHER_SHOW_AIR_QUALITY = "weather_show_air_quality"
+        const val WEATHER_SHOW_SUN_MOON = "weather_show_sun_moon"
+        const val WEATHER_PROVIDER = "weather_provider"
+        const val WEATHER_LAST_SYNC_AT = "weather_last_sync_at"
+        const val SHOW_DATE_WEATHER = "show_date_weather"
+        const val BACKGROUND_SYNC_ENABLED = "background_sync_enabled"
+        const val BACKGROUND_SYNC_INTERVAL_MINUTES = "background_sync_interval_minutes"
+        const val BACKGROUND_SYNC_WIFI_ONLY = "background_sync_wifi_only"
+        const val ICON_PACK_FALLBACK_MODE = "ICON_PACK_FALLBACK_MODE"
+    }
+
+    /** Fallback rendering for apps missing from the active icon pack (mode 3). */
+    object IconPackFallbackMode {
+        const val AUTO = 0          // Pack iconback/iconmask/iconupon if declared, else InkOS Minimal
+        const val MINIMAL = 1       // Always InkOS Minimal monochrome silhouette
+        const val MONOCHROME = 2    // Always InkOS Monochrome matrix-tinted icon
+        const val FILLED = 3        // Always InkOS Filled tile
+        const val ORIGINAL = 4      // Original unmodified system icon
+
+        fun clamp(value: Int): Int = value.coerceIn(AUTO, ORIGINAL)
     }
 
     /** Events filter: 0=24h, 1=1 week, 2=2 weeks, 3=1 month */
@@ -211,7 +279,9 @@ object Constants {
         AndroidWidget("android_widget"),
         Shortcuts("search"), // value kept as "search" for backward compat
         TotalUsage("total_usage"),
-        PageDots("page_dots")
+        PageDots("page_dots"),
+        ShortcutSpace("shortcut_space"),
+        Weather("weather")
     }
 
     enum class NotificationIndicator(val symbol: String, val label: String, val isSuperscript: Boolean) {
@@ -273,6 +343,8 @@ object Constants {
     ExitLauncher,
     OpenHub,
     OpenSettings,
+    OpenBookmarks,
+    OpenWeather,
     Search,
     TogglePrivateSpace,
     ToggleWorkProfile;
@@ -281,7 +353,7 @@ object Constants {
             /** inkOS-related actions for gesture picker Tab 2 */
             val INKOS_ACTIONS = listOf(
                 OpenAppDrawer, OpenLettersScreen, OpenRecentsScreen,
-                OpenSimpleTray, OpenHub, OpenSettings, Search, EinkRefresh, Brightness
+                OpenSimpleTray, OpenHub, OpenBookmarks, OpenWeather, OpenSettings, Search, EinkRefresh, Brightness
             )
             /** System actions for gesture picker Tab 3 */
             val SYSTEM_ACTIONS = listOf(
@@ -300,6 +372,8 @@ object Constants {
                 OpenRecentsScreen -> "Recents"
                 OpenSimpleTray -> context.getString(R.string.simple_tray_title)
                 OpenHub -> context.getString(R.string.shortcut_hub_short)
+                OpenBookmarks -> context.getString(R.string.bookmarks_title)
+                OpenWeather -> context.getString(R.string.weather_title)
                 OpenSettings -> "Settings"
                 OpenAppDrawer -> context.getString(R.string.app_drawer)
                 EinkRefresh -> context.getString(R.string.eink_refresh)
@@ -325,6 +399,8 @@ object Constants {
                 OpenRecentsScreen -> "Recents"
                 OpenSimpleTray -> stringResource(R.string.simple_tray_title)
                 OpenHub -> stringResource(R.string.shortcut_hub_short)
+                OpenBookmarks -> stringResource(R.string.bookmarks_title)
+                OpenWeather -> stringResource(R.string.weather_title)
                 OpenSettings -> "Settings"
                 OpenAppDrawer -> stringResource(R.string.app_drawer)
                 EinkRefresh -> stringResource(R.string.eink_refresh)
@@ -366,6 +442,7 @@ object Constants {
 
     enum class FontFamily : EnumOption {
         PublicSans,
+        DejaVuSansMono,
         Iosevka,
         ZalandoExp,
         Vollkorn,
@@ -407,6 +484,7 @@ object Constants {
                 Manrope -> ResourcesCompat.getFont(context, R.font.manropemedium)
                 Hoog -> ResourcesCompat.getFont(context, R.font.hoog)
                 Iosevka -> ResourcesCompat.getFont(context, R.font.iosevka)
+                DejaVuSansMono -> ResourcesCompat.getFont(context, R.font.dejavusansmono)
                 ZalandoExp -> ResourcesCompat.getFont(context, R.font.zalandosansexpandedregular)
             }
         }
@@ -423,6 +501,7 @@ object Constants {
                 Manrope -> "Manrope Medium"
                 Hoog -> context.getString(R.string.settings_font_hoog)
                 Iosevka -> "Iosevka"
+                DejaVuSansMono -> "DejaVu Sans Mono"
                 ZalandoExp -> "Zalando Expanded"
                 Custom -> "Custom Font"
             }
@@ -451,6 +530,7 @@ object Constants {
                 Manrope -> "Manrope Medium"
                 Hoog -> stringResource(R.string.settings_font_hoog)
                 Iosevka -> "Iosevka"
+                DejaVuSansMono -> "DejaVu Sans Mono"
                 ZalandoExp -> "Zalando Expanded"
                 Custom -> "Custom Font"
             }

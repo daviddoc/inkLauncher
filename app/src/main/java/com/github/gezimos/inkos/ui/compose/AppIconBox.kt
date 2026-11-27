@@ -57,9 +57,10 @@ fun rememberAppIconBitmap(
     customLoader: (suspend () -> Bitmap?)? = null,
     nonCancellable: Boolean = false,
     iconTintContrast: Int = 10,
-    bgArgb: Int = 0
+    bgArgb: Int = 0,
+    iconPackFallbackMode: Int = IconUtility.iconPackFallbackMode
 ): ImageBitmap? {
-    val cacheKey = remember(customCacheKey, packageName, iconSourceMode, selectedIconPackPackage, sizePx, activityClass, user, shortcutId, tintArgb, iconShapeId, iconTintContrast, bgArgb) {
+    val cacheKey = remember(customCacheKey, packageName, iconSourceMode, selectedIconPackPackage, sizePx, activityClass, user, shortcutId, tintArgb, iconShapeId, iconTintContrast, bgArgb, iconPackFallbackMode) {
         customCacheKey ?: IconUtility.appIconCacheKey(packageName, iconSourceMode, selectedIconPackPackage, sizePx, activityClass, user, shortcutId, tintArgb, iconShapeId, bgArgb)
     }
     val initialBitmap = remember(cacheKey) { IconUtility.getCachedBitmap(cacheKey) }

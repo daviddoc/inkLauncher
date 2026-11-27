@@ -27,6 +27,12 @@
         <action
             android:id="@+id/action_mainFragment_to_settingsFragment"
             app:destination="@id/settingsFragment" />
+        <action
+            android:id="@+id/action_mainFragment_to_bookmarksFragment"
+            app:destination="@id/bookmarksFragment" />
+        <action
+            android:id="@+id/action_mainFragment_to_weatherFragment"
+            app:destination="@id/weatherFragment" />
     </fragment>
 
     <fragment
@@ -86,6 +92,16 @@
         android:id="@+id/hubFragment"
         android:name="com.github.gezimos.inkos.ui.notifications.HubFragment"
         android:label="HubFragment" />
+
+    <fragment
+        android:id="@+id/bookmarksFragment"
+        android:name="com.github.gezimos.inkos.ui.bookmarks.BookmarksFragment"
+        android:label="BookmarksFragment" />
+
+    <fragment
+        android:id="@+id/weatherFragment"
+        android:name="com.github.gezimos.inkos.ui.weather.WeatherFragment"
+        android:label="WeatherFragment" />
 
     <fragment
         android:id="@+id/settingsFragment"

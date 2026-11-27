@@ -500,6 +500,11 @@ object EditModeHelper {
                             onUpdate()
                         }
 
+                        ToggleRow(stringResource(R.string.weather_show_next_to_date), uiState.showDateWeather) { checked ->
+                            vm.setShowDateWeather(checked)
+                            onUpdate()
+                        }
+
                         ToggleRow(stringResource(R.string.show_notification_count), uiState.showNotificationCount) { checked ->
                             vm.setShowNotificationCount(checked)
                             onUpdate()
@@ -604,28 +609,14 @@ object EditModeHelper {
         dialogManager.onAfterDismiss = { showBottomWidgetSettings(context, fragment, prefs, onUpdate) }
         val vm = androidx.lifecycle.ViewModelProvider(fragment.requireActivity())[com.github.gezimos.inkos.MainViewModel::class.java]
         val appWidgetHelper = AppWidgetHelper.getInstance(context)
-        val bottomWidgetLabels = listOf(
-            context.getString(R.string.bottom_widget_disabled),
-            context.getString(R.string.bottom_widget_quote),
-            context.getString(R.string.bottom_widget_events),
-            context.getString(R.string.bottom_widget_android),
-            context.getString(R.string.bottom_widget_shortcuts),
-            context.getString(R.string.bottom_widget_total_usage),
-            context.getString(R.string.bottom_widget_page_dots)
-        )
-        val bottomWidgetValues = listOf(
-            Constants.BottomWidgetType.Disabled.value,
-            Constants.BottomWidgetType.Quote.value,
-            Constants.BottomWidgetType.Events.value,
-            Constants.BottomWidgetType.AndroidWidget.value,
-            Constants.BottomWidgetType.Shortcuts.value,
-            Constants.BottomWidgetType.TotalUsage.value,
-            Constants.BottomWidgetType.PageDots.value
-        )
         showDialog(context, prefs) {
             val selectedTabIndex = remember { mutableStateOf(0) }
             val screenScale = rememberScreenScale()
             val uiState by vm.homeUiState.collectAsState()
+            val activeEntry = uiState.homeWidgets.getOrNull(
+                uiState.activeHomeWidgetIndex.coerceIn(0, (uiState.homeWidgets.size - 1).coerceAtLeast(0))
+            )
+            val activeWidgetType = activeEntry?.kind?.toBottomWidgetTypeValue() ?: uiState.bottomWidgetType
             val widgetTitle = when (selectedTabIndex.value) { 0 -> stringResource(R.string.tab_function); 1 -> stringResource(R.string.tab_style); else -> stringResource(R.string.tab_gestures) }
             SheetTitle(widgetTitle)
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -641,22 +632,23 @@ object EditModeHelper {
                 Spacer(modifier = Modifier.height(8.dp.scaled(screenScale)))
                 when (selectedTabIndex.value) {
                     0 -> {
-                        val currentIdx = bottomWidgetValues.indexOf(uiState.bottomWidgetType).coerceAtLeast(0)
-                        SettingRow(label = context.getString(R.string.bottom_widget), value = bottomWidgetLabels.getOrElse(currentIdx) { "" }) {
-                            currentSheet?.dismiss()
-                            dialogManager.showSingleChoiceDialog(
-                                context = context,
-                                options = bottomWidgetLabels.toTypedArray(),
-                                titleResId = R.string.bottom_widget,
-                                selectedIndex = currentIdx,
-                                onItemSelected = { selectedLabel ->
-                                    val idx = bottomWidgetLabels.indexOf(selectedLabel)
-                                    if (idx >= 0) vm.setBottomWidgetType(bottomWidgetValues[idx])
-                                    onUpdate()
-                                }
-                            )
+                        val widgetsCount = uiState.homeWidgets.size
+                        val widgetsSummary = when (widgetsCount) {
+                            0 -> context.getString(R.string.home_widget_none_summary)
+                            1 -> context.getString(R.string.home_widget_single_summary)
+                            else -> context.getString(R.string.home_widget_count_summary, widgetsCount)
                         }
-                        when (uiState.bottomWidgetType) {
+                        SettingRow(label = context.getString(R.string.home_widgets_title), value = widgetsSummary) {
+                            currentSheet?.dismiss()
+                            (fragment as? com.github.gezimos.inkos.ui.HomeFragmentCompose)?.openHomeWidgetsInSettings()
+                        }
+                        if (activeEntry != null) {
+                            SettingRow(label = context.getString(R.string.home_widget_configure_this), value = "") {
+                                currentSheet?.dismiss()
+                                (fragment as? com.github.gezimos.inkos.ui.HomeFragmentCompose)?.openWidgetConfigInSettings(activeEntry.id)
+                            }
+                        }
+                        when (activeWidgetType) {
                             Constants.BottomWidgetType.Quote.value -> {
                                 SettingRow(label = stringResource(R.string.quote_text), value = uiState.quoteText) {
                                     currentSheet?.dismiss()
@@ -809,7 +801,7 @@ object EditModeHelper {
                         }
                     }
                     1 -> {
-                        when (uiState.bottomWidgetType) {
+                        when (activeWidgetType) {
                             Constants.BottomWidgetType.Quote.value -> {
                                 SettingRow(label = "Quote Size", value = "${uiState.quoteSize}") {
                                     currentSheet?.dismiss()
@@ -1419,6 +1411,36 @@ object EditModeHelper {
                         onDismiss = {}
                     )
 
+                    if (uiState.iconSourceMode == 3) {
+                        val fallbackLabels = listOf(
+                            context.getString(R.string.icon_pack_fallback_auto),
+                            context.getString(R.string.icon_pack_fallback_minimal),
+                            context.getString(R.string.icon_pack_fallback_monochrome),
+                            context.getString(R.string.icon_pack_fallback_filled),
+                            context.getString(R.string.icon_pack_fallback_original)
+                        )
+                        val selectedFallbackIdx = Constants.IconPackFallbackMode.clamp(uiState.iconPackFallbackMode)
+                        SettingRow(
+                            label = context.getString(R.string.icon_pack_fallback),
+                            value = fallbackLabels.getOrElse(selectedFallbackIdx) { fallbackLabels.first() }
+                        ) {
+                            currentSheet?.dismiss()
+                            dialogManager.showSingleChoiceDialog(
+                                context = context,
+                                options = fallbackLabels.toTypedArray(),
+                                titleResId = R.string.icon_pack_fallback,
+                                selectedIndex = selectedFallbackIdx,
+                                onItemSelected = { selected ->
+                                    val idx = fallbackLabels.indexOf(selected)
+                                    if (idx >= 0) {
+                                        vm.setIconPackFallbackMode(idx)
+                                        onUpdate()
+                                    }
+                                }
+                            )
+                        }
+                    }
+
                     if (uiState.iconSourceMode == 4) {
                         SettingRow(
                             label = context.getString(R.string.icon_tint_contrast),
@@ -1725,6 +1747,10 @@ object EditModeHelper {
                             vm.setAppDrawerAutoLaunch(checked)
                             onUpdate()
                         }
+                        ToggleRow(context.getString(R.string.search_apps), uiState.appDrawerSearchAppsEnabled, enabled = searchEnabled) { checked ->
+                            vm.setAppDrawerSearchAppsEnabled(checked)
+                            onUpdate()
+                        }
                         ToggleRow(context.getString(R.string.search_hidden_apps), uiState.appDrawerSearchHiddenAppsEnabled, enabled = searchEnabled) { checked ->
                             vm.setAppDrawerSearchHiddenAppsEnabled(checked)
                             onUpdate()
@@ -1760,12 +1786,38 @@ object EditModeHelper {
                                 }
                             }
                         }
+                        ToggleRow(context.getString(R.string.search_calculator), uiState.appDrawerSearchCalculatorEnabled, enabled = searchEnabled) { checked ->
+                            vm.setAppDrawerSearchCalculatorEnabled(checked)
+                            onUpdate()
+                        }
                         ToggleRow("Search Web", uiState.appDrawerSearchWebEnabled, enabled = searchEnabled) { checked ->
                             vm.setAppDrawerSearchWebEnabled(checked)
                             onUpdate()
                         }
-                        ToggleRow("Search Settings", uiState.appDrawerSearchSettingsEnabled, enabled = searchEnabled) { checked ->
+                        if (uiState.appDrawerSearchWebEnabled && searchEnabled) {
+                            val activeEngines = uiState.webSearchEngines.filter { it.enabled }
+                            val primaryName = activeEngines.firstOrNull()?.name
+                            val valueLabel = if (primaryName != null) {
+                                "$primaryName (${activeEngines.size})"
+                            } else {
+                                "0 active"
+                            }
+                            SettingRow(label = context.getString(R.string.search_web_engines), value = valueLabel) {
+                                currentSheet?.dismiss()
+                                dialogManager.showSheet {
+                                    com.github.gezimos.inkos.ui.dialogs.WebSearchEnginesSheet(
+                                        viewModel = vm,
+                                        onDismiss = { dialogManager.dismissAll() }
+                                    )
+                                }
+                            }
+                        }
+                        ToggleRow(context.getString(R.string.search_settings), uiState.appDrawerSearchSettingsEnabled, enabled = searchEnabled) { checked ->
                             vm.setAppDrawerSearchSettingsEnabled(checked)
+                            onUpdate()
+                        }
+                        ToggleRow(context.getString(R.string.search_bookmarks), uiState.appDrawerSearchBookmarksEnabled, enabled = searchEnabled) { checked ->
+                            vm.setAppDrawerSearchBookmarksEnabled(checked)
                             onUpdate()
                         }
                         ToggleRow("Search Music", uiState.appDrawerSearchMusicEnabled, enabled = searchEnabled) { checked ->

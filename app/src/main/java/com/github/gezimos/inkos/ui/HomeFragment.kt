@@ -26,7 +26,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -236,7 +236,7 @@ class HomeFragmentCompose : Fragment() {
             setContent {
                 LocalContext.current
 
-                val fullRenderState by viewModel.homeRenderState.collectAsState()
+                val fullRenderState by viewModel.homeRenderState.collectAsStateWithLifecycle()
                 
                 val isDark = remember(fullRenderState.backgroundColor) {
                     val color = fullRenderState.backgroundColor
@@ -269,7 +269,7 @@ class HomeFragmentCompose : Fragment() {
 
                     
                     // Observe edit mode state changes
-                    val isEditMode by EditModeHelper.isEditModeFlow.collectAsState()
+                    val isEditMode by EditModeHelper.isEditModeFlow.collectAsStateWithLifecycle()
 
                     // One-time edit mode tooltip — multi-step with Next button
                     val editTooltipKey = "tooltip_edit_mode_shown"
@@ -477,6 +477,35 @@ class HomeFragmentCompose : Fragment() {
                                 onBatteryClick = { handleBatteryClick() },
                                 onNotificationCountClick = { handleNotificationCountClick() },
                                 onBottomWidgetClick = { handleBottomWidgetClick() },
+                                onWeatherClick = {
+                                    GestureHelper.executeAction(
+                                        requireContext(),
+                                        this@HomeFragmentCompose,
+                                        viewModel,
+                                        Action.OpenWeather
+                                    )
+                                },
+                                onPrevHomeWidget = {
+                                    vibrateForWidget()
+                                    viewModel.previousHomeWidget()
+                                },
+                                onNextHomeWidget = {
+                                    vibrateForWidget()
+                                    viewModel.nextHomeWidget()
+                                },
+                                onShortcutSpaceItemClick = { item ->
+                                    com.github.gezimos.inkos.helper.ShortcutSpaceHelper.launchSpaceItem(
+                                        requireContext(),
+                                        viewModel,
+                                        item
+                                    )
+                                },
+                                onEditActiveWidget = { entry ->
+                                    openWidgetConfigInSettings(entry.id)
+                                },
+                                onAndroidWidgetEntryChange = { entryId, h, start, end ->
+                                    viewModel.updateAndroidWidgetGeometry(entryId, h, start, end)
+                                },
                                 onEventsGrantPermissionClick = { handleEventsGrantPermissionClick() },
                                 onEventsCalendarClick = { requireContext().launchCalendar() },
                                 onEventsEventClick = { event -> requireContext().launchCalendarEvent(event.eventId) },
@@ -499,8 +528,12 @@ class HomeFragmentCompose : Fragment() {
                                     }
                                 },
                                 onMediaAction = { action -> handleMediaAction(action) },
-                                onSwipeLeft = {},
-                                onSwipeRight = {},
+                                onSwipeLeft = {
+                                    try { GestureHelper.handleSwipeLeft(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
+                                },
+                                onSwipeRight = {
+                                    try { GestureHelper.handleSwipeRight(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
+                                },
                                 onPageDelta = { delta -> adjustPageBy(delta, fullRenderState.totalPages) },
                                 onRootLongPress = { /* handled by wrapper */ },
                                 onBackgroundClick = { handleBackgroundClick() },
@@ -509,7 +542,21 @@ class HomeFragmentCompose : Fragment() {
                                 onAndroidWidgetMarginEndChange = { margin -> viewModel.setAndroidWidgetMarginEnd(margin) },
                                 onTopMarginDrag = { viewModel.setTopWidgetMargin(it) },
                                 onAppsYOffsetDrag = { viewModel.setHomeAppsYOffset(it) },
-                                onBottomMarginDrag = { viewModel.setBottomWidgetMargin(it) }
+                                onBottomMarginDrag = { viewModel.setBottomWidgetMargin(it) },
+                                onWidgetSwipeUp = {
+                                    if (prefs.swipeUpAction != Action.Disabled) {
+                                        try { GestureHelper.handleSwipeUp(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
+                                    } else if (fullRenderState.totalPages > 1) {
+                                        adjustPageBy(1, fullRenderState.totalPages)
+                                    }
+                                },
+                                onWidgetSwipeDown = {
+                                    if (prefs.swipeDownAction != Action.Disabled) {
+                                        try { GestureHelper.handleSwipeDown(requireContext(), this@HomeFragmentCompose, viewModel, prefs) } catch (_: Exception) {}
+                                    } else if (fullRenderState.totalPages > 1) {
+                                        adjustPageBy(-1, fullRenderState.totalPages)
+                                    }
+                                }
                             ),
                             onHomeAppsBoundsChanged = { homeAppsBoundsState.value = it },
                             onBottomWidgetHeightChanged = { viewModel.updateBottomWidgetHeightPx(it) }
@@ -581,6 +628,8 @@ class HomeFragmentCompose : Fragment() {
             viewModel.setCurrentPage(0)
         }
 
+        appWidgetHelper.restoreAllWidgets()
+
         if (prefs.bottomWidgetType == Constants.BottomWidgetType.Events.value) {
             viewModel.refreshEvents(requireContext())
         }
@@ -589,6 +638,9 @@ class HomeFragmentCompose : Fragment() {
         if (prefs.bottomWidgetType == Constants.BottomWidgetType.TotalUsage.value) {
             viewModel.loadDailyTotalUsage()
         }
+
+        // Refresh cached weather snapshot for Home widget and date mini summary
+        viewModel.refreshHomeWeatherCache()
 
         if (pendingWidgetPickerSignal) {
             pendingWidgetPickerSignal = false
@@ -795,41 +847,68 @@ class HomeFragmentCompose : Fragment() {
         calendarPermissionLauncher.launch(android.Manifest.permission.READ_CALENDAR)
     }
 
+    fun openWidgetConfigInSettings(widgetId: String) {
+        try {
+            findNavController().navigate(
+                R.id.settingsFragment,
+                bundleOf("initialRoute" to "WidgetConfig", "widgetId" to widgetId)
+            )
+        } catch (_: Exception) {}
+    }
+
+    fun openHomeWidgetsInSettings() {
+        try {
+            findNavController().navigate(
+                R.id.settingsFragment,
+                bundleOf("initialRoute" to "HomeWidgets")
+            )
+        } catch (_: Exception) {}
+    }
+
     private fun handleBottomWidgetClick() {
+        val activeEntry = viewModel.homeUiState.value.let { st ->
+            st.homeWidgets.getOrNull(st.activeHomeWidgetIndex.coerceIn(0, (st.homeWidgets.size - 1).coerceAtLeast(0)))
+        }
         if (EditModeHelper.isEditMode()) {
+            if (activeEntry?.kind == com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUT_SPACE) {
+                openWidgetConfigInSettings(activeEntry.id)
+                return
+            }
             EditModeHelper.showBottomWidgetSettings(requireContext(), this, prefs) {
                 viewModel.refreshHomeAppsUiState(requireContext())
             }
             return
         }
-        when (prefs.bottomWidgetType) {
-            Constants.BottomWidgetType.Quote.value ->
+        when (activeEntry?.kind) {
+            com.github.gezimos.inkos.data.HomeWidgetKind.QUOTE ->
                 GestureHelper.handleQuoteClick(requireContext(), this, viewModel, prefs)
-            Constants.BottomWidgetType.Events.value -> {
+            com.github.gezimos.inkos.data.HomeWidgetKind.EVENTS -> {
                 if (!com.github.gezimos.inkos.helper.CalendarEventsHelper.hasCalendarPermission(requireContext())) {
                     handleEventsGrantPermissionClick()
                 } else {
                     requireContext().launchCalendar()
                 }
             }
-            Constants.BottomWidgetType.AndroidWidget.value -> {
-                if (prefs.androidWidgetId == -1) {
-                    EditModeHelper.showWidgetPickerSheet(
-                        requireContext(), this, prefs, appWidgetHelper, viewModel
-                    ) {
-                        viewModel.refreshHomeAppsUiState(requireContext())
-                    }
+            com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET -> {
+                if (activeEntry.androidWidgetId == -1) {
+                    openWidgetConfigInSettings(activeEntry.id)
                 }
             }
-            Constants.BottomWidgetType.Shortcuts.value -> {
+            com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUTS -> {
                 val action = viewModel.homeUiState.value.shortcutLeftAction
                 val app = prefs.appShortcutLeft
                 GestureHelper.executeAction(requireContext(), this, viewModel, action, app)
             }
-            Constants.BottomWidgetType.TotalUsage.value -> {
+            com.github.gezimos.inkos.data.HomeWidgetKind.TOTAL_USAGE -> {
                 try {
                     findNavController().navigate(R.id.recentsFragment)
                 } catch (_: Exception) {}
+            }
+            com.github.gezimos.inkos.data.HomeWidgetKind.SHORTCUT_SPACE -> {
+                openWidgetConfigInSettings(activeEntry.id)
+            }
+            com.github.gezimos.inkos.data.HomeWidgetKind.WEATHER -> {
+                GestureHelper.executeAction(requireContext(), this, viewModel, Action.OpenWeather)
             }
             else -> {}
         }

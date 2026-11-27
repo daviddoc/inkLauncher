@@ -15,6 +15,7 @@ import com.github.gezimos.inkos.data.Constants
 import com.github.gezimos.inkos.data.Constants.AppDrawerFlag
 import com.github.gezimos.inkos.data.Prefs
 import com.github.gezimos.inkos.helper.getAppsList
+import com.github.gezimos.inkos.helper.IconPackUtility
 import com.github.gezimos.inkos.helper.IconUtility
 import com.github.gezimos.inkos.helper.PinnedShortcutUtility
 import com.github.gezimos.inkos.helper.utils.ProfileManager
@@ -112,6 +113,11 @@ class AppsRepository(application: Application) {
                     // Clean up orphaned shortcut icon files
                     IconUtility.deleteShortcutIconsForPackage(context, packageName)
                 }
+
+                IconPackUtility.clearCache(packageName)
+                if (packageName == prefs.selectedIconPackPackage) {
+                    IconUtility.clearCache()
+                }
                 
                 onPackageChanged()
             } catch (e: Exception) {
@@ -127,13 +133,24 @@ class AppsRepository(application: Application) {
     private var shortcutChangeCallback: LauncherApps.Callback? = null
     private inner class ShortcutChangeCallback : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String?, user: android.os.UserHandle?) {
+            if (!packageName.isNullOrBlank()) {
+                IconPackUtility.clearCache(packageName)
+                if (packageName == prefs.selectedIconPackPackage) IconUtility.clearCache()
+            }
         }
         
         override fun onPackageAdded(packageName: String?, user: android.os.UserHandle?) {
+            if (!packageName.isNullOrBlank()) {
+                IconPackUtility.clearCache(packageName)
+            }
         }
         
         override fun onPackageChanged(packageName: String?, user: android.os.UserHandle?) {
             try {
+                if (!packageName.isNullOrBlank()) {
+                    IconPackUtility.clearCache(packageName)
+                    if (packageName == prefs.selectedIconPackPackage) IconUtility.clearCache()
+                }
                 this@AppsRepository.onPackageChanged()
             } catch (e: Exception) {
                 Log.w("AppsRepository", "onPackageChanged callback failed", e)

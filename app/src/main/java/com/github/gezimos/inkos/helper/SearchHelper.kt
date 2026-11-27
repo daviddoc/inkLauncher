@@ -113,6 +113,20 @@ object SearchHelper {
         Key.Q -> 'q'; Key.R -> 'r'; Key.S -> 's'; Key.T -> 't'
         Key.U -> 'u'; Key.V -> 'v'; Key.W -> 'w'; Key.X -> 'x'
         Key.Y -> 'y'; Key.Z -> 'z'
+        Key.Zero, Key.NumPad0 -> '0'; Key.One, Key.NumPad1 -> '1'
+        Key.Two, Key.NumPad2 -> '2'; Key.Three, Key.NumPad3 -> '3'
+        Key.Four, Key.NumPad4 -> '4'; Key.Five, Key.NumPad5 -> '5'
+        Key.Six, Key.NumPad6 -> '6'; Key.Seven, Key.NumPad7 -> '7'
+        Key.Eight, Key.NumPad8 -> '8'; Key.Nine, Key.NumPad9 -> '9'
+        Key.Plus, Key.NumPadAdd -> '+'
+        Key.Minus, Key.NumPadSubtract -> '-'
+        Key.Multiply, Key.NumPadMultiply -> '*'
+        Key.Slash, Key.NumPadDivide -> '/'
+        Key.Period, Key.NumPadDot -> '.'
+        Key.Comma, Key.NumPadComma -> ','
+        Key.NumPadLeftParenthesis -> '('
+        Key.NumPadRightParenthesis -> ')'
+        Key.Spacebar -> ' '
         else -> null
     }
 
@@ -133,7 +147,12 @@ object SearchHelper {
             if (unicode == 0) return null
             val ch = unicode.toChar()
             val lower = ch.lowercaseChar()
-            if (lower in 'a'..'z') lower else null
+            when {
+                lower in 'a'..'z' -> lower
+                lower in '0'..'9' -> lower
+                lower in charArrayOf('+', '-', '*', '/', '(', ')', '.', ',', '%', '^', '=') -> lower
+                else -> null
+            }
         } catch (_: Exception) {
             null
         }
@@ -313,34 +332,83 @@ object SearchHelper {
     }
 
     fun launchWebSearch(context: Context, query: String) {
-        val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
-            putExtra(android.app.SearchManager.QUERY, query)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (intent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(intent)
-            return
-        }
-        val fallback = Intent(Intent.ACTION_VIEW).apply {
-            data = Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (fallback.resolveActivity(context.packageManager) != null) {
-            context.startActivity(fallback)
-        }
+        val primaryEngine = com.github.gezimos.inkos.data.Prefs(context)
+            .webSearchEngines
+            .firstOrNull { it.enabled }
+            ?: WebSearchHelper.DEFAULT_ENGINES.first()
+        WebSearchHelper.launchEngineSearch(context, primaryEngine, query)
     }
 }
 
+enum class ContactActionType {
+    WHATSAPP,
+    TELEGRAM,
+    SMS,
+    CALL,
+    EDIT
+}
+
+data class ContactAction(
+    val type: ContactActionType,
+    val dataId: Long? = null,
+    val mimeType: String? = null,
+    val phoneNumber: String? = null,
+    val packageName: String? = null
+)
 
 data class ContactItem(
     val id: String,
     val name: String,
     val phoneNumber: String?,
     val lookupKey: String,
-    val photoUri: String? = null
+    val photoUri: String? = null,
+    val actions: List<ContactAction> = emptyList()
 )
 
 object ContactsHelper {
+
+    private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+    private val TELEGRAM_PACKAGES = listOf(
+        "org.telegram.messenger",
+        "org.telegram.messenger.web",
+        "org.thunderdog.challegram",
+        "tw.nekomimi.nekogram",
+        "org.telegram.plus"
+    )
+    private val WHATSAPP_MIME_TYPES = setOf(
+        "vnd.android.cursor.item/vnd.com.whatsapp.profile",
+        "vnd.android.cursor.item/vnd.com.whatsapp.w4b.profile"
+    )
+    private val TELEGRAM_MIME_TYPES = setOf(
+        "vnd.android.cursor.item/vnd.org.telegram.messenger.android.profile",
+        "vnd.android.cursor.item/vnd.org.telegram.messenger.web.android.profile"
+    )
+
+    fun hasCallPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CALL_PHONE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun findInstalledPackage(context: Context, candidates: List<String>): String? {
+        val pm = context.packageManager
+        for (pkg in candidates) {
+            try {
+                pm.getPackageInfo(pkg, 0)
+                return pkg
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun canHandleIntent(context: Context, intent: Intent): Boolean {
+        return try {
+            intent.resolveActivity(context.packageManager) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     /** Sentinel key for local/phone contacts that have null account type. */
     const val LOCAL_ACCOUNT_KEY = "__local__"
@@ -511,38 +579,141 @@ object ContactsHelper {
             val contacts = scored.map { it.first }.toMutableList()
 
             if (contacts.isNotEmpty()) {
-                val contactIds = contacts.map { it.id }
-                val phoneProjection = arrayOf(
-                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                val installedWhatsApp = findInstalledPackage(context, WHATSAPP_PACKAGES)
+                val installedTelegram = findInstalledPackage(context, TELEGRAM_PACKAGES)
+                val canSms = canHandleIntent(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:0")))
+                val canCall = canHandleIntent(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:0")))
+                val canEdit = canHandleIntent(
+                    context,
+                    Intent(Intent.ACTION_EDIT).setType(ContactsContract.Contacts.CONTENT_ITEM_TYPE)
                 )
 
-                val phoneSelection = "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN (${contactIds.joinToString(",")})"
+                val phoneByContact = mutableMapOf<String, String>()
+                val whatsappRowByContact = mutableMapOf<String, Pair<Long, String>>()
+                val telegramRowByContact = mutableMapOf<String, Pair<Long, String>>()
 
-                contentResolver.query(
-                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    phoneProjection,
-                    phoneSelection,
-                    null,
-                    null
-                )?.use { phoneCursor ->
-                    val contactIdColumn = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
-                    val numberColumn = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                // Batch in chunks of 400 to stay well within SQLite variable/clause limits
+                contacts.map { it.id }.chunked(400).forEach { chunk ->
+                    val inClause = chunk.joinToString(",") { "?" }
+                    val chunkArgs = chunk.toTypedArray()
 
-                    while (phoneCursor.moveToNext()) {
-                        val contactId = phoneCursor.getString(contactIdColumn)
-                        val number = phoneCursor.getString(numberColumn)
-
-                        contactsMap[contactId]?.let { contact ->
-                            if (contact.phoneNumber == null) {
-                                val index = contacts.indexOf(contact)
-                                if (index >= 0) {
-                                    contacts[index] = contact.copy(phoneNumber = number)
-                                    contactsMap[contactId] = contacts[index]
+                    // Query phone numbers
+                    try {
+                        contentResolver.query(
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                            arrayOf(
+                                ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                                ContactsContract.CommonDataKinds.Phone.NUMBER
+                            ),
+                            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} IN ($inClause)",
+                            chunkArgs,
+                            null
+                        )?.use { phoneCursor ->
+                            val contactIdColumn = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                            val numberColumn = phoneCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                            while (phoneCursor.moveToNext()) {
+                                val contactId = phoneCursor.getString(contactIdColumn) ?: continue
+                                val number = phoneCursor.getString(numberColumn)?.trim()
+                                if (!number.isNullOrEmpty() && !phoneByContact.containsKey(contactId)) {
+                                    phoneByContact[contactId] = number
                                 }
                             }
                         }
+                    } catch (_: Exception) {}
+
+                    // Query WhatsApp & Telegram MIME rows if either app is installed
+                    if (installedWhatsApp != null || installedTelegram != null) {
+                        try {
+                            contentResolver.query(
+                                ContactsContract.Data.CONTENT_URI,
+                                arrayOf(
+                                    ContactsContract.Data._ID,
+                                    ContactsContract.Data.CONTACT_ID,
+                                    ContactsContract.Data.MIMETYPE
+                                ),
+                                "${ContactsContract.Data.CONTACT_ID} IN ($inClause)",
+                                chunkArgs,
+                                null
+                            )?.use { dataCursor ->
+                                val idCol = dataCursor.getColumnIndex(ContactsContract.Data._ID)
+                                val cIdCol = dataCursor.getColumnIndex(ContactsContract.Data.CONTACT_ID)
+                                val mimeCol = dataCursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
+                                while (dataCursor.moveToNext()) {
+                                    val dataId = dataCursor.getLong(idCol)
+                                    val cId = dataCursor.getString(cIdCol) ?: continue
+                                    val mime = dataCursor.getString(mimeCol) ?: continue
+                                    if (installedWhatsApp != null &&
+                                        !whatsappRowByContact.containsKey(cId) &&
+                                        (mime in WHATSAPP_MIME_TYPES || (mime.contains("whatsapp", ignoreCase = true) && mime.contains("profile", ignoreCase = true)))
+                                    ) {
+                                        whatsappRowByContact[cId] = dataId to mime
+                                    } else if (installedTelegram != null &&
+                                        !telegramRowByContact.containsKey(cId) &&
+                                        (mime in TELEGRAM_MIME_TYPES || (mime.contains("telegram", ignoreCase = true) && mime.contains("profile", ignoreCase = true)))
+                                    ) {
+                                        telegramRowByContact[cId] = dataId to mime
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {}
                     }
+                }
+
+                for (i in contacts.indices) {
+                    val c = contacts[i]
+                    val phone = phoneByContact[c.id]
+                    val actions = mutableListOf<ContactAction>()
+
+                    val waRow = whatsappRowByContact[c.id]
+                    if (installedWhatsApp != null && (waRow != null || phone != null)) {
+                        actions.add(
+                            ContactAction(
+                                type = ContactActionType.WHATSAPP,
+                                dataId = waRow?.first,
+                                mimeType = waRow?.second,
+                                phoneNumber = phone,
+                                packageName = installedWhatsApp
+                            )
+                        )
+                    }
+
+                    val tgRow = telegramRowByContact[c.id]
+                    if (installedTelegram != null && (tgRow != null || phone != null)) {
+                        actions.add(
+                            ContactAction(
+                                type = ContactActionType.TELEGRAM,
+                                dataId = tgRow?.first,
+                                mimeType = tgRow?.second,
+                                phoneNumber = phone,
+                                packageName = installedTelegram
+                            )
+                        )
+                    }
+
+                    if (phone != null && canSms) {
+                        actions.add(
+                            ContactAction(
+                                type = ContactActionType.SMS,
+                                phoneNumber = phone
+                            )
+                        )
+                    }
+
+                    if (phone != null && canCall) {
+                        actions.add(
+                            ContactAction(
+                                type = ContactActionType.CALL,
+                                phoneNumber = phone
+                            )
+                        )
+                    }
+
+                    if (canEdit) {
+                        actions.add(ContactAction(type = ContactActionType.EDIT))
+                    }
+
+                    contacts[i] = c.copy(phoneNumber = phone, actions = actions)
+                    contactsMap[c.id] = contacts[i]
                 }
             }
 
@@ -581,54 +752,113 @@ object ContactsHelper {
         return null
     }
 
-    fun launchContactQuickActions(context: Context, contactId: String, lookupKey: String) {
-        val contactUri = ContactsContract.Contacts.getLookupUri(contactId.toLongOrNull() ?: 0, lookupKey)
-
-        val intents = mutableListOf<Intent>()
-
-        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            data = contactUri
-        }
-        intents.add(viewIntent)
-
-        var phoneNumber: String? = null
+    fun openContactCard(context: Context, contactId: String, lookupKey: String) {
         try {
-            context.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                arrayOf(contactId),
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val numberColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    phoneNumber = cursor.getString(numberColumn)
+            val contactUri = ContactsContract.Contacts.getLookupUri(contactId.toLongOrNull() ?: 0L, lookupKey)
+            val viewIntent = Intent(Intent.ACTION_VIEW, contactUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(viewIntent)
+        } catch (_: Exception) {}
+    }
+
+    fun editContact(context: Context, contactId: String, lookupKey: String) {
+        try {
+            val contactUri = ContactsContract.Contacts.getLookupUri(contactId.toLongOrNull() ?: 0L, lookupKey)
+            val editIntent = Intent(Intent.ACTION_EDIT).apply {
+                setDataAndType(contactUri, ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+                putExtra("finishActivityOnSaveCompleted", true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (editIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(editIntent)
+            } else {
+                openContactCard(context, contactId, lookupKey)
+            }
+        } catch (_: Exception) {
+            openContactCard(context, contactId, lookupKey)
+        }
+    }
+
+    fun openSms(context: Context, phoneNumber: String) {
+        try {
+            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phoneNumber")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(smsIntent)
+        } catch (_: Exception) {}
+    }
+
+    fun directCall(context: Context, phoneNumber: String) {
+        try {
+            val action = if (hasCallPermission(context)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+            val callIntent = Intent(action, Uri.parse("tel:$phoneNumber")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(callIntent)
+        } catch (_: Exception) {
+            dialNumber(context, phoneNumber)
+        }
+    }
+
+    fun dialNumber(context: Context, phoneNumber: String) {
+        try {
+            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(dialIntent)
+        } catch (_: Exception) {}
+    }
+
+    fun openWhatsApp(context: Context, action: ContactAction) {
+        try {
+            if (action.dataId != null && !action.mimeType.isNullOrBlank()) {
+                val dataUri = Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, action.dataId.toString())
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(dataUri, action.mimeType)
+                    action.packageName?.let { setPackage(it) }
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    return
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        phoneNumber?.let { number ->
-            val callIntent = Intent(Intent.ACTION_DIAL).apply {
-                data = Uri.parse("tel:$number")
+            val cleanDigits = action.phoneNumber?.replace(Regex("[^0-9+]"), "")?.removePrefix("+") ?: return
+            val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=$cleanDigits")).apply {
+                action.packageName?.let { setPackage(it) }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            intents.add(callIntent)
+            context.startActivity(waIntent)
+        } catch (_: Exception) {}
+    }
 
-            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                data = Uri.parse("smsto:$number")
+    fun openTelegram(context: Context, action: ContactAction) {
+        try {
+            if (action.dataId != null && !action.mimeType.isNullOrBlank()) {
+                val dataUri = Uri.withAppendedPath(ContactsContract.Data.CONTENT_URI, action.dataId.toString())
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(dataUri, action.mimeType)
+                    action.packageName?.let { setPackage(it) }
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    return
+                }
             }
-            intents.add(smsIntent)
-        }
+            val rawPhone = action.phoneNumber?.replace(Regex("[^0-9+]"), "") ?: return
+            val phoneWithPlus = if (rawPhone.startsWith("+")) rawPhone else "+$rawPhone"
+            val tgIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$phoneWithPlus")).apply {
+                action.packageName?.let { setPackage(it) }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(tgIntent)
+        } catch (_: Exception) {}
+    }
 
-        if (intents.isNotEmpty()) {
-            val chooserIntent = Intent.createChooser(intents.removeAt(0), "Contact Action")
-            if (intents.isNotEmpty()) {
-                chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, intents.toTypedArray())
-            }
-            chooserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(chooserIntent)
-        }
+    fun launchContactQuickActions(context: Context, contactId: String, lookupKey: String) {
+        openContactCard(context, contactId, lookupKey)
     }
 }
 
@@ -875,53 +1105,57 @@ object SettingsSearchHelper {
     )
 
     private val entries = listOf(
-        entry(listOf("wifi", "wlan", "wireless", "network", "internet"), "Wi-Fi", Settings.ACTION_WIFI_SETTINGS),
-        entry(listOf("bluetooth", "bt", "pair"), "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS),
-        entry(listOf("airplane", "flight", "aeroplane"), "Airplane Mode", Settings.ACTION_AIRPLANE_MODE_SETTINGS),
-        entry(listOf("data", "mobile", "cellular", "sim", "roaming"), "Mobile Data", Settings.ACTION_DATA_ROAMING_SETTINGS),
-        entry(listOf("vpn"), "VPN", Settings.ACTION_VPN_SETTINGS),
-        entry(listOf("nfc", "tap", "contactless"), "NFC", Settings.ACTION_NFC_SETTINGS),
-        entry(listOf("hotspot", "tethering", "portable"), "Hotspot & Tethering", "android.settings.TETHERING_SETTINGS"),
-        entry(listOf("cast", "miracast", "wireless display", "screen cast"), "Cast", Settings.ACTION_CAST_SETTINGS),
-        entry(listOf("display", "screen", "brightness"), "Display", Settings.ACTION_DISPLAY_SETTINGS),
-        entry(listOf("dpi", "density", "smallest width", "resolution", "scale"), "Display Size & DPI", Settings.ACTION_DISPLAY_SETTINGS),
-        entry(listOf("font", "text size", "font size"), "Font Size", Settings.ACTION_DISPLAY_SETTINGS),
-        entry(listOf("wallpaper", "background", "theme"), "Wallpaper", Intent.ACTION_SET_WALLPAPER),
-        entry(listOf("dark mode", "dark theme", "night mode", "night light"), "Dark Mode", Settings.ACTION_DISPLAY_SETTINGS),
-        entry(listOf("rotation", "auto rotate", "orientation"), "Auto-Rotate", Settings.ACTION_DISPLAY_SETTINGS),
-        entry(listOf("sound", "volume", "ring", "audio", "vibrat"), "Sound", Settings.ACTION_SOUND_SETTINGS),
-        entry(listOf("do not disturb", "dnd", "silent", "quiet"), "Do Not Disturb", Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS),
-        entry(listOf("battery", "power", "charge", "saver"), "Battery", Settings.ACTION_BATTERY_SAVER_SETTINGS),
-        entry(listOf("storage", "disk", "space", "free"), "Storage", Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
-        entry(listOf("location", "gps"), "Location", Settings.ACTION_LOCATION_SOURCE_SETTINGS),
-        entry(listOf("security", "lock", "password", "pin", "fingerprint", "biometric"), "Security", Settings.ACTION_SECURITY_SETTINGS),
-        entry(listOf("privacy", "permission"), "Privacy", Settings.ACTION_PRIVACY_SETTINGS),
-        entry(listOf("accessibility", "a11y", "talkback", "magnif"), "Accessibility", Settings.ACTION_ACCESSIBILITY_SETTINGS),
-        entry(listOf("language", "locale", "keyboard", "input", "ime"), "Language & Input", Settings.ACTION_INPUT_METHOD_SETTINGS),
-        entry(listOf("date", "time", "clock", "timezone"), "Date & Time", Settings.ACTION_DATE_SETTINGS),
-        entry(listOf("developer", "dev options", "usb debug", "debug", "adb", "oem unlock", "bootloader"), "Developer Options", Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-        entry(listOf("usb", "otg", "connected devices"), "Connected Devices", Settings.ACTION_BLUETOOTH_SETTINGS),
-        entry(listOf("apps", "application", "installed", "manage apps"), "Apps", Settings.ACTION_APPLICATION_SETTINGS),
-        entry(listOf("notification", "alerts", "app notifications"), "App Notifications", "com.android.settings/com.android.settings.Settings\$NotificationAppListActivity"),
-        entry(listOf("default app", "default browser", "default launcher"), "Default Apps", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
-        entry(listOf("account", "sync", "google", "email"), "Accounts", Settings.ACTION_SYNC_SETTINGS),
-        entry(listOf("backup", "restore", "reset"), "Backup & Reset", Settings.ACTION_PRIVACY_SETTINGS),
-        entry(listOf("about", "device", "info", "model", "build", "version", "android version"), "About Phone", Settings.ACTION_DEVICE_INFO_SETTINGS),
-        entry(listOf("update", "system update", "software"), "System Update", "android.settings.SYSTEM_UPDATE_SETTINGS"),
-        entry(listOf("memory", "ram", "memory usage"), "Memory Usage", "com.android.settings/com.android.settings.Settings\$AppMemoryUsageActivity"),
-        entry(listOf("notification log", "notification history"), "Notification Log", "com.android.settings/com.android.settings.Settings\$NotificationStationActivity"),
-        entry(listOf("sim lock", "sim pin", "sim card lock"), "SIM Lock", "com.android.settings/com.android.settings.Settings\$IccLockSettingsActivity"),
-        entry(listOf("battery optimization", "battery exempt", "doze", "whitelist"), "Battery Optimization", "com.android.settings/com.android.settings.Settings\$HighPowerApplicationsActivity"),
-        entry(listOf("data usage", "data consumption", "bandwidth"), "Data Usage", "com.android.settings/com.android.settings.Settings\$DataUsageSummaryActivity"),
-        entry(listOf("mobile network", "network operator", "carrier", "apn"), "Mobile Network", "com.android.settings/com.android.settings.network.telephony.MobileNetworkActivity"),
-        entry(listOf("storage manager", "free up space", "cleanup", "deletion helper"), "Storage Manager", "com.android.storagemanager/com.android.storagemanager.deletionhelper.DeletionHelperActivity"),
-        entry(listOf("brightness dialog", "brightness slider", "brightness control"), "Brightness Dialog", "com.android.systemui/com.android.systemui.settings.brightness.BrightnessDialog"),
-        entry(listOf("vision", "vision settings", "low vision", "screen reader"), "Vision Settings", "com.android.settings/com.android.settings.accessibility.AccessibilitySettingsForSetupWizardActivity"),
-        entry(listOf("settings search", "search settings", "find setting"), "Settings Search", "android.settings.APP_SEARCH_SETTINGS"),
-        entry(listOf("settings"), "Settings", Settings.ACTION_SETTINGS)
+        entry(listOf("wifi", "wi-fi", "wlan", "wireless", "network", "internet", "red", "redes", "inalambrico"), "Wi-Fi", Settings.ACTION_WIFI_SETTINGS),
+        entry(listOf("bluetooth", "bt", "pair", "emparejar", "vincular", "auriculares"), "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS),
+        entry(listOf("airplane", "flight", "aeroplane", "modo avion", "avion", "vuelo"), "Airplane Mode", Settings.ACTION_AIRPLANE_MODE_SETTINGS),
+        entry(listOf("data", "mobile", "cellular", "sim", "roaming", "datos", "datos moviles", "itinerancia", "red movil"), "Mobile Data", Settings.ACTION_DATA_ROAMING_SETTINGS),
+        entry(listOf("vpn", "red privada"), "VPN", Settings.ACTION_VPN_SETTINGS),
+        entry(listOf("nfc", "tap", "contactless", "pagos", "sin contacto"), "NFC", Settings.ACTION_NFC_SETTINGS),
+        entry(listOf("hotspot", "tethering", "portable", "zona wifi", "compartir internet", "anclaje"), "Hotspot & Tethering", "android.settings.TETHERING_SETTINGS"),
+        entry(listOf("cast", "miracast", "wireless display", "screen cast", "emitir", "transmitir pantalla"), "Cast", Settings.ACTION_CAST_SETTINGS),
+        entry(listOf("display", "screen", "brightness", "pantalla", "brillo", "iluminacion"), "Display", Settings.ACTION_DISPLAY_SETTINGS),
+        entry(listOf("dpi", "density", "smallest width", "resolution", "scale", "resolucion", "tamano de pantalla", "escala"), "Display Size & DPI", Settings.ACTION_DISPLAY_SETTINGS),
+        entry(listOf("font", "text size", "font size", "fuente", "letra", "tamano de texto"), "Font Size", Settings.ACTION_DISPLAY_SETTINGS),
+        entry(listOf("wallpaper", "background", "theme", "fondo", "fondo de pantalla", "tema"), "Wallpaper", Intent.ACTION_SET_WALLPAPER),
+        entry(listOf("dark mode", "dark theme", "night mode", "night light", "modo oscuro", "tema oscuro", "modo noche", "luz nocturna"), "Dark Mode", Settings.ACTION_DISPLAY_SETTINGS),
+        entry(listOf("rotation", "auto rotate", "orientation", "rotacion", "girar pantalla", "orientacion"), "Auto-Rotate", Settings.ACTION_DISPLAY_SETTINGS),
+        entry(listOf("sound", "volume", "ring", "audio", "vibrat", "sonido", "volumen", "tono", "vibracion"), "Sound", Settings.ACTION_SOUND_SETTINGS),
+        entry(listOf("do not disturb", "dnd", "silent", "quiet", "no molestar", "silencio"), "Do Not Disturb", Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS),
+        entry(listOf("battery", "power", "charge", "saver", "bateria", "energia", "ahorro", "carga"), "Battery", Settings.ACTION_BATTERY_SAVER_SETTINGS),
+        entry(listOf("storage", "disk", "space", "free", "almacenamiento", "espacio", "memoria interna"), "Storage", Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+        entry(listOf("location", "gps", "ubicacion", "localizacion"), "Location", Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+        entry(listOf("security", "lock", "password", "pin", "fingerprint", "biometric", "seguridad", "bloqueo", "contrasena", "huella", "biometria"), "Security", Settings.ACTION_SECURITY_SETTINGS),
+        entry(listOf("privacy", "permission", "privacidad", "permisos"), "Privacy", Settings.ACTION_PRIVACY_SETTINGS),
+        entry(listOf("accessibility", "a11y", "talkback", "magnif", "accesibilidad"), "Accessibility", Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        entry(listOf("language", "locale", "idioma", "idiomas", "region"), "Language", Settings.ACTION_LOCALE_SETTINGS),
+        entry(listOf("keyboard", "input", "ime", "teclado", "escritura", "entrada"), "Language & Input", Settings.ACTION_INPUT_METHOD_SETTINGS),
+        entry(listOf("date", "time", "clock", "timezone", "fecha", "hora", "reloj", "zona horaria"), "Date & Time", Settings.ACTION_DATE_SETTINGS),
+        entry(listOf("developer", "dev options", "usb debug", "debug", "adb", "oem unlock", "bootloader", "desarrollador", "depuracion usb"), "Developer Options", Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+        entry(listOf("usb", "otg", "connected devices", "dispositivos conectados"), "Connected Devices", Settings.ACTION_BLUETOOTH_SETTINGS),
+        entry(listOf("apps", "application", "installed", "manage apps", "aplicaciones", "gestionar apps"), "Apps", Settings.ACTION_APPLICATION_SETTINGS),
+        entry(listOf("notification", "alerts", "app notifications", "notificaciones", "alertas"), "App Notifications", "com.android.settings/com.android.settings.Settings\$NotificationAppListActivity"),
+        entry(listOf("notification access", "notification listener", "acceso a notificaciones"), "Notification Access", Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
+        entry(listOf("default app", "default browser", "default launcher", "aplicaciones predeterminadas", "predeterminadas", "navegador"), "Default Apps", Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        entry(listOf("home", "launcher", "inicio", "lanzador", "pantalla de inicio"), "Home App", Settings.ACTION_HOME_SETTINGS),
+        entry(listOf("account", "sync", "google", "email", "cuentas", "sincronizacion", "correo"), "Accounts", Settings.ACTION_SYNC_SETTINGS),
+        entry(listOf("backup", "restore", "reset", "copia de seguridad", "restaurar", "restablecer"), "Backup & Reset", Settings.ACTION_PRIVACY_SETTINGS),
+        entry(listOf("about", "device", "info", "model", "build", "version", "android version", "acerca del telefono", "informacion del dispositivo"), "About Phone", Settings.ACTION_DEVICE_INFO_SETTINGS),
+        entry(listOf("update", "system update", "software", "actualizacion", "actualizar sistema"), "System Update", "android.settings.SYSTEM_UPDATE_SETTINGS"),
+        entry(listOf("usage", "usage access", "screen time", "tiempo de uso", "acceso de uso"), "Usage Access", Settings.ACTION_USAGE_ACCESS_SETTINGS),
+        entry(listOf("memory", "ram", "memory usage", "uso de memoria"), "Memory Usage", "com.android.settings/com.android.settings.Settings\$AppMemoryUsageActivity"),
+        entry(listOf("notification log", "notification history", "historial de notificaciones"), "Notification Log", "com.android.settings/com.android.settings.Settings\$NotificationStationActivity"),
+        entry(listOf("sim lock", "sim pin", "sim card lock", "bloqueo sim", "pin sim"), "SIM Lock", "com.android.settings/com.android.settings.Settings\$IccLockSettingsActivity"),
+        entry(listOf("battery optimization", "battery exempt", "doze", "whitelist", "optimizacion de bateria"), "Battery Optimization", "com.android.settings/com.android.settings.Settings\$HighPowerApplicationsActivity"),
+        entry(listOf("data usage", "data consumption", "bandwidth", "uso de datos", "consumo de datos"), "Data Usage", "com.android.settings/com.android.settings.Settings\$DataUsageSummaryActivity"),
+        entry(listOf("mobile network", "network operator", "carrier", "apn", "operador", "red celular"), "Mobile Network", "com.android.settings/com.android.settings.network.telephony.MobileNetworkActivity"),
+        entry(listOf("storage manager", "free up space", "cleanup", "deletion helper", "liberar espacio"), "Storage Manager", "com.android.storagemanager/com.android.storagemanager.deletionhelper.DeletionHelperActivity"),
+        entry(listOf("brightness dialog", "brightness slider", "brightness control", "control de brillo"), "Brightness Dialog", "com.android.systemui/com.android.systemui.settings.brightness.BrightnessDialog"),
+        entry(listOf("vision", "vision settings", "low vision", "screen reader", "lector de pantalla"), "Vision Settings", "com.android.settings/com.android.settings.accessibility.AccessibilitySettingsForSetupWizardActivity"),
+        entry(listOf("settings search", "search settings", "find setting", "buscar ajustes"), "Settings Search", "android.settings.APP_SEARCH_SETTINGS"),
+        entry(listOf("settings", "ajustes", "configuracion", "sistema", "preferencias"), "Settings", Settings.ACTION_SETTINGS)
     )
 
-    fun search(query: String, limit: Int = 3): List<AppListItem> {
+    fun search(query: String, limit: Int = 5): List<AppListItem> {
         if (query.isBlank()) return emptyList()
         val normalizedQuery = SearchHelper.normalizeString(query)
         return entries

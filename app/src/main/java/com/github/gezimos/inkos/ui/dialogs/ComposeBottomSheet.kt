@@ -416,15 +416,14 @@ private fun View.findDialogWindow(): android.view.Window? {
 
 private fun android.view.Window.hideStatusBarOnWindow() {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-        insetsController?.let { controller ->
-            controller.systemBarsBehavior =
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(android.view.WindowInsets.Type.statusBars())
-        }
+        val controller = androidx.core.view.WindowCompat.getInsetsController(this, decorView)
+        controller.systemBarsBehavior =
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
     } else {
         @Suppress("DEPRECATION")
         decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            (decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
             View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -433,15 +432,16 @@ private fun android.view.Window.hideStatusBarOnWindow() {
 
 private fun android.view.Window.hideNavBarOnWindow() {
     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-        insetsController?.let { controller ->
-            controller.systemBarsBehavior =
-                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(android.view.WindowInsets.Type.navigationBars())
+        val controller = androidx.core.view.WindowCompat.getInsetsController(this, decorView)
+        controller.systemBarsBehavior =
+            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        if (!com.github.gezimos.inkos.helper.isGestureNavigationEnabled(context)) {
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
         }
     } else {
         @Suppress("DEPRECATION")
-        decorView.systemUiVisibility = decorView.systemUiVisibility or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+        decorView.systemUiVisibility =
+            (decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE

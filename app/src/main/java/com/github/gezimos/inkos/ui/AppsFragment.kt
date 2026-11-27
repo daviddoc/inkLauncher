@@ -1,5 +1,6 @@
 package com.github.gezimos.inkos.ui
 
+import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.os.Vibrator
@@ -16,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import com.github.gezimos.inkos.ui.compose.inkOsSafeDrawingPadding
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,9 +69,17 @@ import com.github.gezimos.inkos.ui.compose.AZSidebar
 import com.github.gezimos.inkos.ui.compose.AppsDrawerLayout
 import com.github.gezimos.inkos.ui.compose.EditModeOverlay
 import com.github.gezimos.inkos.ui.compose.NavHelper
+import com.github.gezimos.inkos.helper.CalculatorSearchHelper
+import com.github.gezimos.inkos.helper.ContactAction
+import com.github.gezimos.inkos.helper.ContactActionType
+import com.github.gezimos.inkos.helper.ContactItem
+import com.github.gezimos.inkos.helper.ContactsHelper
 import com.github.gezimos.inkos.helper.SearchHelper
+import com.github.gezimos.inkos.helper.WebSearchHelper
 import com.github.gezimos.inkos.ui.compose.gestureHelper
 import com.github.gezimos.inkos.ui.dialogs.ComposeDialogManager
+import com.github.gezimos.inkos.ui.dialogs.SearchModulesQuickSheet
+import com.github.gezimos.inkos.ui.dialogs.WebSearchEnginesSheet
 import androidx.core.net.toUri
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -107,6 +116,28 @@ class AppsFragment : Fragment() {
                 requireContext().contentResolver.takePersistableUriPermission(
                     it, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
+            }
+        }
+
+    private var pendingCallNumber: String? = null
+    private val callPermissionLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            val phone = pendingCallNumber
+            pendingCallNumber = null
+            if (!phone.isNullOrBlank()) {
+                if (granted) {
+                    ContactsHelper.directCall(requireContext(), phone)
+                } else {
+                    ContactsHelper.dialNumber(requireContext(), phone)
+                }
+            }
+        }
+
+    private val contactsReloadTriggerState = mutableIntStateOf(0)
+    private val contactsPermissionLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                contactsReloadTriggerState.intValue++
             }
         }
 
@@ -157,7 +188,7 @@ class AppsFragment : Fragment() {
                 }
                 
                 // Consolidated ViewModel state
-                val appsDrawer by viewModel.appsDrawerUiState.collectAsState()
+                val appsDrawer by viewModel.appsDrawerUiState.collectAsStateWithLifecycle()
                 
                 LaunchedEffect(Unit) {
                     if (appsDrawer.appList.isEmpty()) {
@@ -259,13 +290,24 @@ class AppsFragment : Fragment() {
                 
                 var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
-                // Use persisted cache for instant rendering
+                val containerWidthDp = with(density) { containerSize.width.toDp() }
+                val containerHeightDp = with(density) { containerSize.height.toDp() }
+                val isTabletLandscape = containerSize.width > containerSize.height &&
+                    containerWidthDp >= 520.dp &&
+                    containerHeightDp >= 400.dp
+                val drawerColumns = if (isTabletLandscape && !state.isEditFavoritesMode && !state.isEditHiddenMode) {
+                    if (containerWidthDp >= 840.dp) 3 else 2
+                } else {
+                    1
+                }
+
+                // Use persisted cache for instant rendering on initial single-column pass
                 val cachedAppsPerPage = viewModel.getCachedAppsPerPage()
                 var isCalculated by remember {
                     mutableStateOf(cachedAppsPerPage != null)
                 }
 
-                if (cachedAppsPerPage != null) {
+                if (cachedAppsPerPage != null && containerSize.height == 0 && drawerColumns == 1) {
                     if (state.appsPerPage != cachedAppsPerPage) {
                         state.appsPerPage = cachedAppsPerPage
                     }
@@ -293,45 +335,48 @@ class AppsFragment : Fragment() {
                     }
                 }
 
-                if (cachedAppsPerPage == null) {
-                    val gapPx = remember(appsDrawer.appDrawerGap, density) {
-                        try { with(density) { appsDrawer.appDrawerGap.dp.roundToPx() } } catch (_: Exception) { 0 }
-                    }.coerceAtLeast(0)
-                    val rowTextHeightPx = iconSizePx
-                    val rowHeightPx = remember(rowTextHeightPx, gapPx) {
-                        ((rowTextHeightPx * 0.95f) + (gapPx * 2)).toInt().coerceAtLeast(1)
+                val gapPx = remember(appsDrawer.appDrawerGap, density) {
+                    try { with(density) { appsDrawer.appDrawerGap.dp.roundToPx() } } catch (_: Exception) { 0 }
+                }.coerceAtLeast(0)
+                val rowTextHeightPx = iconSizePx
+                val rowHeightPx = remember(rowTextHeightPx, gapPx) {
+                    ((rowTextHeightPx * 0.95f) + (gapPx * 2)).toInt().coerceAtLeast(1)
+                }
+                val headerRows = remember(appsDrawer.appDrawerSearchEnabled, state.searchEnabled, state.isHiddenAppsMode, flag) {
+                    var rows = 0
+                    if (flag == Constants.AppDrawerFlag.SetHomeApp || flag == Constants.AppDrawerFlag.HiddenApps || flag == Constants.AppDrawerFlag.EditFavorites || flag == Constants.AppDrawerFlag.EditHiddenApps) {
+                        rows++
                     }
-                    val headerRows = remember(appsDrawer.appDrawerSearchEnabled, state.searchEnabled, state.isHiddenAppsMode, flag) {
-                        var rows = 0
-                        if (flag == Constants.AppDrawerFlag.SetHomeApp || flag == Constants.AppDrawerFlag.HiddenApps || flag == Constants.AppDrawerFlag.EditFavorites || flag == Constants.AppDrawerFlag.EditHiddenApps) {
-                            rows++
-                        }
-                        if (!state.isHiddenAppsMode && state.searchEnabled) {
-                            rows++
-                        }
-                        rows
+                    if (!state.isHiddenAppsMode && state.searchEnabled) {
+                        rows++
                     }
-                    val appsPerPageCalculated = remember(containerSize.height, rowHeightPx, headerRows) {
-                        val h = containerSize.height
-                        if (h <= 0) 1
-                        else {
-                            val headerHeight = headerRows * rowHeightPx
-                            val available = (h - headerHeight - rowHeightPx).coerceAtLeast(rowHeightPx)
-                            (available / rowHeightPx).coerceAtLeast(1)
-                        }
+                    rows
+                }
+                val rowsPerPageCalculated = remember(containerSize.height, rowHeightPx, headerRows) {
+                    val h = containerSize.height
+                    if (h <= 0) 1
+                    else {
+                        val headerHeight = headerRows * rowHeightPx
+                        val available = (h - headerHeight - rowHeightPx).coerceAtLeast(rowHeightPx)
+                        (available / rowHeightPx).coerceAtLeast(1)
                     }
-                    LaunchedEffect(appsPerPageCalculated, containerSize.height) {
-                        if (containerSize.height > 0) {
-                            state.appsPerPage = appsPerPageCalculated
-                            viewModel.cacheAppsPerPage(appsPerPageCalculated)
-                            isCalculated = true
-                        } else {
-                            isCalculated = false
+                }
+                val appsPerPageCalculated = remember(rowsPerPageCalculated, drawerColumns) {
+                    (rowsPerPageCalculated * drawerColumns).coerceAtLeast(1)
+                }
+                LaunchedEffect(appsPerPageCalculated, containerSize.height, drawerColumns) {
+                    if (containerSize.height > 0) {
+                        state.appsPerPage = appsPerPageCalculated
+                        if (drawerColumns == 1) {
+                            viewModel.cacheAppsPerPage(rowsPerPageCalculated)
                         }
+                        isCalculated = true
+                    } else if (cachedAppsPerPage == null) {
+                        isCalculated = false
                     }
                 }
                 
-                val usageStatsMap by viewModel.appUsageStats.collectAsState()
+                val usageStatsMap by viewModel.appUsageStats.collectAsStateWithLifecycle()
 
                 val sortedApps by remember {
                     derivedStateOf {
@@ -375,27 +420,73 @@ class AppsFragment : Fragment() {
                 LaunchedEffect(state.searchQuery.text) { searchVersion++; currentSearchQuery = state.searchQuery.text }
                 val musicCache = remember(appsDrawer.appDrawerSearchMusicEnabled) { android.util.LruCache<String, List<AppListItem>>(16) }
                 val fileCache = remember(appsDrawer.appDrawerSearchFilesEnabled) { android.util.LruCache<String, List<AppListItem>>(16) }
+                val contactsReloadTrigger by contactsReloadTriggerState
+                val hasContactsPermission = remember(contactsReloadTrigger) {
+                    ContactsHelper.hasContactsPermission(context)
+                }
                 var allContacts by remember { mutableStateOf<List<AppListItem>>(emptyList()) }
-                LaunchedEffect(appsDrawer.appDrawerSearchContactsEnabled, appsDrawer.appDrawerSearchContactAccounts) {
+                var contactsById by remember { mutableStateOf<Map<String, ContactItem>>(emptyMap()) }
+                LaunchedEffect(
+                    appsDrawer.appDrawerSearchContactsEnabled,
+                    appsDrawer.appDrawerSearchContactAccounts,
+                    contactsReloadTrigger
+                ) {
                     if (appsDrawer.appDrawerSearchContactsEnabled) {
-                        allContacts = withContext(Dispatchers.IO) {
-                            if (com.github.gezimos.inkos.helper.ContactsHelper.hasContactsPermission(requireContext())) {
-                                com.github.gezimos.inkos.helper.ContactsHelper.searchContacts(requireContext(), "", listAll = true, allowedAccounts = appsDrawer.appDrawerSearchContactAccounts)
-                                    .map { com.github.gezimos.inkos.helper.ContactsHelper.convertToAppListItem(it) }
+                        val loadedContacts = withContext(Dispatchers.IO) {
+                            if (ContactsHelper.hasContactsPermission(requireContext())) {
+                                ContactsHelper.searchContacts(
+                                    requireContext(),
+                                    "",
+                                    listAll = true,
+                                    allowedAccounts = appsDrawer.appDrawerSearchContactAccounts
+                                )
                             } else emptyList()
                         }
+                        contactsById = loadedContacts.associateBy { it.id }
+                        allContacts = loadedContacts.map { ContactsHelper.convertToAppListItem(it) }
                     } else {
+                        contactsById = emptyMap()
                         allContacts = emptyList()
+                    }
+                }
+
+                var cachedBookmarksRoot by remember { mutableStateOf<com.github.gezimos.inkos.data.bookmarks.BookmarkNode.Folder?>(null) }
+                LaunchedEffect(
+                    appsDrawer.appDrawerSearchBookmarksEnabled,
+                    prefs.bookmarksLastSyncAt,
+                    contactsReloadTrigger
+                ) {
+                    cachedBookmarksRoot = if (appsDrawer.appDrawerSearchBookmarksEnabled) {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                com.github.gezimos.inkos.data.bookmarks.BookmarksRepository(requireContext().applicationContext)
+                                    .loadCached()?.root
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    } else {
+                        null
                     }
                 }
 
                 var musicSearchResults by remember { mutableStateOf<List<AppListItem>>(emptyList()) }
                 var fileSearchResults by remember { mutableStateOf<List<AppListItem>>(emptyList()) }
                 var asyncSearchDone by remember { mutableStateOf(true) }
-                val settingsSearchResults by remember {
+                val calculatorResult by remember(appsDrawer.appDrawerSearchCalculatorEnabled) {
                     derivedStateOf {
                         val q = state.searchQuery.text
-                        if (q.isBlank()) emptyList()
+                        if (!appsDrawer.appDrawerSearchCalculatorEnabled || q.isBlank() || state.isHiddenAppsMode || state.azFilterLetter != null) {
+                            null
+                        } else {
+                            CalculatorSearchHelper.evaluate(q)
+                        }
+                    }
+                }
+                val settingsSearchResults by remember(appsDrawer.appDrawerSearchSettingsEnabled) {
+                    derivedStateOf {
+                        val q = state.searchQuery.text
+                        if (!appsDrawer.appDrawerSearchSettingsEnabled || q.isBlank()) emptyList()
                         else com.github.gezimos.inkos.helper.SettingsSearchHelper.search(q)
                     }
                 }
@@ -487,11 +578,13 @@ class AppsFragment : Fragment() {
                                     return maxOf(aliasScore, origScore)
                                 }
 
-                                for (app in sortedApps) {
-                                    var score = scoreApp(app)
-                                    if (score > 0) {
-                                        score += SearchHelper.getFrequencyBoost(ctx, normalizedQuery, app.activityPackage)
-                                        scored.add(app to score)
+                                if (appsDrawer.appDrawerSearchAppsEnabled) {
+                                    for (app in sortedApps) {
+                                        var score = scoreApp(app)
+                                        if (score > 0) {
+                                            score += SearchHelper.getFrequencyBoost(ctx, normalizedQuery, app.activityPackage)
+                                            scored.add(app to score)
+                                        }
                                     }
                                 }
                                 if (appsDrawer.appDrawerSearchHiddenAppsEnabled) {
@@ -504,18 +597,30 @@ class AppsFragment : Fragment() {
                                     }
                                 }
 
-                                val contactScored = ArrayList<Pair<AppListItem, Int>>()
-                                for (app in allContacts) {
-                                    val score = SearchHelper.scorePreNormalized(app.normalizedLabel, normalizedQuery, 75, app.label)
-                                    if (score > 0) contactScored.add(app to score)
-                                }
-                                contactScored.sortByDescending { it.second }
-                                for (i in 0 until contactScored.size.coerceAtMost(10)) {
-                                    scored.add(contactScored[i])
+                                if (appsDrawer.appDrawerSearchContactsEnabled) {
+                                    val queryDigits = query.filter { it.isDigit() }
+                                    val contactScored = ArrayList<Pair<AppListItem, Int>>()
+                                    for (app in allContacts) {
+                                        var score = SearchHelper.scorePreNormalized(app.normalizedLabel, normalizedQuery, 75, app.label)
+                                        if (score == 0 && queryDigits.length >= 3) {
+                                            val contactId = app.activityPackage.removePrefix(Constants.INTERNAL_CONTACT_PREFIX)
+                                            val phoneDigits = contactsById[contactId]?.phoneNumber?.filter { it.isDigit() }
+                                            if (phoneDigits != null && phoneDigits.contains(queryDigits)) {
+                                                score = 65
+                                            }
+                                        }
+                                        if (score > 0) contactScored.add(app to score)
+                                    }
+                                    contactScored.sortByDescending { it.second }
+                                    for (i in 0 until contactScored.size.coerceAtMost(10)) {
+                                        scored.add(contactScored[i])
+                                    }
                                 }
 
-                                for ((index, app) in settingsSearchResults.withIndex()) {
-                                    scored.add(app to (45 - index))
+                                if (appsDrawer.appDrawerSearchSettingsEnabled) {
+                                    for ((index, app) in settingsSearchResults.withIndex()) {
+                                        scored.add(app to (45 - index))
+                                    }
                                 }
 
                                 for (app in musicSearchResults) {
@@ -528,12 +633,52 @@ class AppsFragment : Fragment() {
                                     if (score > 0) scored.add(app to score)
                                 }
 
+                                // Unified Bookmarks search (configurable)
+                                val bookmarksRoot = cachedBookmarksRoot
+                                if (appsDrawer.appDrawerSearchBookmarksEnabled && bookmarksRoot != null) {
+                                    val bookmarkHits = com.github.gezimos.inkos.helper.DrawerUnifiedSearchHelper
+                                        .searchBookmarks(bookmarksRoot, query, limit = 8)
+                                    val userHandle = android.os.Process.myUserHandle()
+                                    for (hit in bookmarkHits) {
+                                        val displayLabel = when {
+                                            hit.link.nick.isNotBlank() -> "${hit.link.title} [${hit.link.nick}]"
+                                            hit.folderPath.isNotBlank() -> "${hit.link.title} · ${hit.folderPath}"
+                                            else -> hit.link.title
+                                        }
+                                        val item = AppListItem(
+                                            activityLabel = displayLabel,
+                                            activityPackage = Constants.INTERNAL_BOOKMARK_PREFIX + hit.link.id,
+                                            activityClass = hit.link.url,
+                                            user = userHandle,
+                                            customLabel = ""
+                                        )
+                                        scored.add(item to hit.score)
+                                    }
+                                }
+
+                                // Quick Actions (open Weather / open Bookmarks)
+                                val quickActions = com.github.gezimos.inkos.helper.DrawerUnifiedSearchHelper
+                                    .matchQuickActions(query)
+                                if (quickActions.isNotEmpty()) {
+                                    val userHandle = android.os.Process.myUserHandle()
+                                    for (qa in quickActions) {
+                                        val labelRes = when (qa.actionId) {
+                                            Constants.QUICK_ACTION_WEATHER -> R.string.quick_action_weather_label
+                                            else -> R.string.quick_action_bookmarks_label
+                                        }
+                                        val item = AppListItem(
+                                            activityLabel = ctx.getString(labelRes),
+                                            activityPackage = Constants.INTERNAL_QUICK_ACTION_PREFIX + qa.actionId,
+                                            activityClass = qa.actionId,
+                                            user = userHandle,
+                                            customLabel = ""
+                                        )
+                                        scored.add(item to qa.score)
+                                    }
+                                }
+
                                 scored.sortByDescending { it.second }
                                 for ((app, _) in scored) add(app)
-
-                                if (appsDrawer.appDrawerSearchWebEnabled) {
-                                    add(SearchHelper.createWebSearchItem(query))
-                                }
                             }
                         }
                     }
@@ -648,14 +793,27 @@ class AppsFragment : Fragment() {
                 }
                 
                 // aren't missed and the wrong app isn't launched.
-                LaunchedEffect(state.searchQuery.text, displayApps.size, asyncSearchDone) {
-                    if (appsDrawer.appDrawerAutoLaunch && state.searchQuery.text.isNotBlank() && asyncSearchDone) {
-                        val launchableApps = filteredApps.filter { app ->
-                            app.activityPackage != Constants.INTERNAL_WEB_SEARCH
+                LaunchedEffect(state.searchQuery.text, filteredApps.size, asyncSearchDone, calculatorResult) {
+                    if (appsDrawer.appDrawerAutoLaunch &&
+                        state.searchQuery.text.isNotBlank() &&
+                        asyncSearchDone &&
+                        calculatorResult == null
+                    ) {
+                        val hasContacts = filteredApps.any {
+                            it.activityPackage.startsWith(Constants.INTERNAL_CONTACT_PREFIX)
                         }
-                        if (launchableApps.size == 1) {
-                            delay(150)
-                            handleAppClick(launchableApps[0])
+                        if (!hasContacts) {
+                            val launchableApps = filteredApps.filter { app ->
+                                app.activityPackage != Constants.INTERNAL_WEB_SEARCH &&
+                                    app.activityPackage != Constants.INTERNAL_CALCULATOR &&
+                                    !app.activityPackage.startsWith(Constants.INTERNAL_CONTACT_PREFIX) &&
+                                    !app.activityPackage.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX) &&
+                                    !app.activityPackage.startsWith(Constants.INTERNAL_QUICK_ACTION_PREFIX)
+                            }
+                            if (launchableApps.size == 1 && filteredApps.size == 1) {
+                                delay(150)
+                                handleAppClick(launchableApps[0])
+                            }
                         }
                     }
                 }
@@ -677,13 +835,8 @@ class AppsFragment : Fragment() {
                 val searchFocusRequester = remember { FocusRequester() }
                 val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                 val keyPressTracker = remember { com.github.gezimos.inkos.ui.compose.KeyPressTracker() }
-
-                LaunchedEffect(state.searchQuery.text) {
-                    if (state.searchQuery.text.isNotBlank() && state.searchEnabled) {
-                        delay(300)
-                        try { searchFocusRequester.requestFocus() } catch (_: Exception) {}
-                    }
-                }
+                var lastSearchClearTime by remember { mutableStateOf(0L) }
+                var lastClearedQueryText by remember { mutableStateOf("") }
 
                 LaunchedEffect(appsDrawer.appDrawerAutoShowKeyboard, appsDrawer.appDrawerSearchEnabled, state.searchEnabled) {
                     try {
@@ -1027,7 +1180,8 @@ class AppsFragment : Fragment() {
                                     onAnyTouch = { profileSwitchedThisGesture = false },
                                     onVerticalPageMove = { delta ->
                                         try {
-                                            if (state.draggingIndex != null) return@gestureHelper
+                                            val isSearchActiveNow = !state.isHiddenAppsMode && state.azFilterLetter == null && state.searchQuery.text.isNotBlank() && state.searchEnabled
+                                            if (isSearchActiveNow || state.draggingIndex != null) return@gestureHelper
                                             if (delta > 0) {
                                                 val newPage = (state.currentPage + delta).coerceAtMost(totalPages - 1)
                                                 if (newPage != state.currentPage) {
@@ -1056,7 +1210,8 @@ class AppsFragment : Fragment() {
                                     },
                                     onLongSwipeDown = {
                                         try {
-                                            if (state.draggingIndex != null) return@gestureHelper
+                                            val isSearchActiveNow = !state.isHiddenAppsMode && state.azFilterLetter == null && state.searchQuery.text.isNotBlank() && state.searchEnabled
+                                            if (isSearchActiveNow || state.draggingIndex != null) return@gestureHelper
                                             if (state.currentPage == 0 && flag != Constants.AppDrawerFlag.EditFavorites && flag != Constants.AppDrawerFlag.EditHiddenApps) {
                                                 vibratePage()
                                                 findNavController().popBackStack()
@@ -1071,6 +1226,7 @@ class AppsFragment : Fragment() {
                                 displayApps = displayApps,
                                 paddedDisplayApps = paddedDisplayApps,
                                 isCalculated = isCalculated,
+                                columns = drawerColumns,
                                 searchFocusRequester = searchFocusRequester,
                                 onAppClick = { app ->
                                     state.selectedItemIndex = displayApps.indexOf(app)
@@ -1151,18 +1307,56 @@ class AppsFragment : Fragment() {
                                     }
                                 },
                                 onSearchQueryChange = { newQuery ->
+                                    val now = android.os.SystemClock.uptimeMillis()
+                                    if (now - lastSearchClearTime < 180L &&
+                                        newQuery.text.isNotEmpty() &&
+                                        lastClearedQueryText.isNotEmpty() &&
+                                        (newQuery.text.equals(lastClearedQueryText, ignoreCase = true) ||
+                                            lastClearedQueryText.startsWith(newQuery.text, ignoreCase = true))
+                                    ) {
+                                        return@AppsDrawerLayout
+                                    }
                                     val lower = newQuery.text.lowercase()
                                     val sel = newQuery.selection
                                     val newSel = androidx.compose.ui.text.TextRange(
                                         sel.min.coerceAtMost(lower.length),
                                         sel.max.coerceAtMost(lower.length)
                                     )
-                                    state.searchQuery = newQuery.copy(text = lower, selection = newSel)
+                                    val newComp = newQuery.composition?.let { comp ->
+                                        androidx.compose.ui.text.TextRange(
+                                            comp.min.coerceAtMost(lower.length),
+                                            comp.max.coerceAtMost(lower.length)
+                                        )
+                                    }
+                                    state.searchQuery = newQuery.copy(text = lower, selection = newSel, composition = newComp)
+                                },
+                                onClearSearch = {
+                                    lastClearedQueryText = state.searchQuery.text
+                                    lastSearchClearTime = android.os.SystemClock.uptimeMillis()
+                                    state.searchQuery = androidx.compose.ui.text.input.TextFieldValue(
+                                        text = "",
+                                        selection = androidx.compose.ui.text.TextRange.Zero,
+                                        composition = null
+                                    )
+                                    state.selectedItemIndex = 0
+                                    setCurrentPageSafe(0)
                                 },
                                 onSearchAction = {
                                     try {
-                                        val first = displayApps.firstOrNull()
-                                        if (first != null) handleAppClick(first)
+                                        val calc = calculatorResult
+                                        if (calc != null) {
+                                            CalculatorSearchHelper.copyToClipboard(requireContext(), calc.formattedResult)
+                                        } else {
+                                            val first = filteredApps.firstOrNull()
+                                            if (first != null) {
+                                                handleAppClick(first)
+                                            } else if (appsDrawer.appDrawerSearchWebEnabled && state.searchQuery.text.isNotBlank()) {
+                                                val primaryEngine = appsDrawer.webSearchEngines.firstOrNull { it.enabled }
+                                                if (primaryEngine != null) {
+                                                    WebSearchHelper.launchEngineSearch(requireContext(), primaryEngine, state.searchQuery.text.trim())
+                                                }
+                                            }
+                                        }
                                     } catch (_: Exception) {}
                                 },
                                 onInteract = { state.isDpadMode = false },
@@ -1242,12 +1436,39 @@ class AppsFragment : Fragment() {
                                     }
                                     else -> null
                                 },
-                                homePagesNum = prefs.homePagesNum
+                                homePagesNum = prefs.homePagesNum,
+                                searchResults = filteredApps,
+                                contactsById = contactsById,
+                                calculatorResult = calculatorResult,
+                                activeWebEngines = appsDrawer.webSearchEngines.filter { it.enabled },
+                                showContactsPermissionPrompt = appsDrawer.appDrawerSearchContactsEnabled && !hasContactsPermission,
+                                onContactAction = { contact, action ->
+                                    handleContactAction(contact, action)
+                                },
+                                onCopyCalculatorResult = { text ->
+                                    CalculatorSearchHelper.copyToClipboard(requireContext(), text)
+                                },
+                                onCopyCalculatorOperation = { text ->
+                                    CalculatorSearchHelper.copyToClipboard(requireContext(), text)
+                                },
+                                onWebEngineClick = { engine ->
+                                    WebSearchHelper.launchEngineSearch(requireContext(), engine, state.searchQuery.text.trim())
+                                },
+                                onOpenSearchSettings = {
+                                    openSearchModulesQuickSheet()
+                                },
+                                onManageWebEngines = {
+                                    openWebSearchEnginesSheet()
+                                },
+                                onRequestContactsPermission = {
+                                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                }
                             )
 
                             val azLetters = appsDrawer.azLetters
+                            val isSearchActiveNow = state.searchEnabled && !state.isHiddenAppsMode && state.azFilterLetter == null && state.searchQuery.text.isNotBlank()
 
-                            if (isCalculated && appsDrawer.appDrawerAzFilter && !state.showRenameOverlay && !state.isHiddenAppsMode && !state.isEditFavoritesMode && !state.isEditHiddenMode) {
+                            if (isCalculated && !isSearchActiveNow && appsDrawer.appDrawerAzFilter && !state.showRenameOverlay && !state.isHiddenAppsMode && !state.isEditFavoritesMode && !state.isEditHiddenMode) {
                                 AZSidebar(
                                     modifier = Modifier
                                         .align(if (appsDrawer.appDrawerAlignment == 2) Alignment.CenterStart else Alignment.CenterEnd),
@@ -1342,8 +1563,8 @@ class AppsFragment : Fragment() {
         }
         if (app.activityPackage.startsWith(Constants.INTERNAL_CONTACT_PREFIX)) {
             val contactId = app.activityPackage.removePrefix(Constants.INTERNAL_CONTACT_PREFIX)
-            val lookupKey = com.github.gezimos.inkos.helper.ContactsHelper.getLookupKey(requireContext(), contactId) ?: contactId
-            com.github.gezimos.inkos.helper.ContactsHelper.launchContactQuickActions(
+            val lookupKey = ContactsHelper.getLookupKey(requireContext(), contactId) ?: contactId
+            ContactsHelper.openContactCard(
                 requireContext(),
                 contactId,
                 lookupKey
@@ -1372,6 +1593,38 @@ class AppsFragment : Fragment() {
 
         if (app.activityPackage == Constants.INTERNAL_FILES) {
             com.github.gezimos.inkos.helper.FileSearchHelper.launch(requireContext(), app.activityClass)
+            return
+        }
+
+        if (app.activityPackage.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX)) {
+            val url = app.activityClass
+            if (com.github.gezimos.inkos.data.bookmarks.DashboardBookmarksParser.isSafeWebUrl(url)) {
+                try {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    requireContext().showShortToast(getString(R.string.bookmarks_open_error))
+                }
+            }
+            return
+        }
+
+        if (app.activityPackage.startsWith(Constants.INTERNAL_QUICK_ACTION_PREFIX)) {
+            val action = when (app.activityClass) {
+                Constants.QUICK_ACTION_WEATHER -> Constants.Action.OpenWeather
+                Constants.QUICK_ACTION_BOOKMARKS -> Constants.Action.OpenBookmarks
+                else -> Constants.Action.Disabled
+            }
+            if (action != Constants.Action.Disabled) {
+                com.github.gezimos.inkos.ui.compose.GestureHelper.executeAction(
+                    requireContext(),
+                    this,
+                    viewModel,
+                    action
+                )
+            }
             return
         }
 
@@ -1555,5 +1808,63 @@ class AppsFragment : Fragment() {
             viewModel.clearTypedCharReplay()
         } catch (_: Exception) {}
         act.suppressKeyForwarding = false
+    }
+
+    private fun handleContactAction(contact: ContactItem, action: ContactAction) {
+        val ctx = requireContext()
+        try {
+            com.github.gezimos.inkos.helper.utils.VibrationHelper.trigger(
+                com.github.gezimos.inkos.helper.utils.VibrationHelper.Effect.CLICK
+            )
+        } catch (_: Exception) {}
+
+        when (action.type) {
+            ContactActionType.WHATSAPP -> ContactsHelper.openWhatsApp(ctx, action)
+            ContactActionType.TELEGRAM -> ContactsHelper.openTelegram(ctx, action)
+            ContactActionType.SMS -> action.phoneNumber?.let { ContactsHelper.openSms(ctx, it) }
+            ContactActionType.CALL -> {
+                val phone = action.phoneNumber ?: return
+                if (ContactsHelper.hasCallPermission(ctx)) {
+                    ContactsHelper.directCall(ctx, phone)
+                } else {
+                    pendingCallNumber = phone
+                    callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                }
+            }
+            ContactActionType.EDIT -> {
+                val lookupKey = contact.lookupKey.ifBlank {
+                    ContactsHelper.getLookupKey(ctx, contact.id) ?: contact.id
+                }
+                ContactsHelper.editContact(ctx, contact.id, lookupKey)
+            }
+        }
+    }
+
+    private fun openSearchModulesQuickSheet() {
+        try { hideKeyboard() } catch (_: Exception) {}
+        dialogManager.showSheet {
+            SearchModulesQuickSheet(
+                viewModel = viewModel,
+                hasContactsPermission = ContactsHelper.hasContactsPermission(requireContext()),
+                onRequestContactsPermission = {
+                    contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                },
+                onManageWebEngines = {
+                    dialogManager.dismissAll()
+                    openWebSearchEnginesSheet()
+                },
+                onDismiss = { dialogManager.dismissAll() }
+            )
+        }
+    }
+
+    private fun openWebSearchEnginesSheet() {
+        try { hideKeyboard() } catch (_: Exception) {}
+        dialogManager.showSheet {
+            WebSearchEnginesSheet(
+                viewModel = viewModel,
+                onDismiss = { dialogManager.dismissAll() }
+            )
+        }
     }
 }

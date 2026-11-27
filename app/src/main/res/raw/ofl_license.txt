@@ -54,3 +54,4 @@ Fonts bundled in this app under the OFL:
 - Hoog
 - Iosevka
 - Zalando Sans Expanded
+- DejaVu Sans Mono (Bitstream Vera / DejaVu Fonts License)

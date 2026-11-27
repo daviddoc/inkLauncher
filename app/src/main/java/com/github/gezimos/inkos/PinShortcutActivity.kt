@@ -5,6 +5,7 @@ import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.github.gezimos.common.showShortToast
 import com.github.gezimos.inkos.helper.PinnedShortcutUtility
@@ -136,71 +137,47 @@ class PinShortcutActivity : AppCompatActivity() {
     
     /**
      * Handle legacy ACTION_CREATE_SHORTCUT intent.
-     * This is the old way apps requested shortcuts before API 26.
+     * Prompts the user for confirmation before pinning external shortcuts.
      */
     private fun handleLegacyShortcut(intent: Intent) {
         try {
-            // Extract shortcut info from the intent extras
             val shortcutIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT, Intent::class.java)
             } else {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
             }
-            
-            val shortcutName = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME) ?: "Shortcut"
-            
-            if (shortcutIntent != null) {
-                val packageName = shortcutIntent.`package` 
-                    ?: shortcutIntent.component?.packageName
-                    ?: "unknown"
-                
-                // Generate a unique ID for this shortcut
-                val shortcutId = "legacy_${System.currentTimeMillis()}"
-                
-                Log.d(TAG, "Legacy shortcut creation: $packageName/$shortcutId ($shortcutName)")
-                
-                // Store as a pinned shortcut
-                val added = PinnedShortcutUtility.addPinnedShortcut(
-                    context = this,
-                    packageName = packageName,
-                    shortcutId = shortcutId,
-                    label = shortcutName
-                )
-                
-                if (added) {
-                    showShortToast("Shortcut added: $shortcutName")
-                    
-                    // Notify refresh
-                    try {
-                        val appsRepo = com.github.gezimos.inkos.data.repository.AppsRepository.getInstance(application)
-                        appsRepo.onPackageChanged()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to refresh app list", e)
-                    }
-                    
-                    // Set result OK for the requesting app
-                    setResult(RESULT_OK)
-                } else {
-                    showShortToast("Shortcut already exists")
-                    setResult(RESULT_CANCELED)
-                }
-            } else {
+
+            val shortcutName = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.takeIf { it.isNotBlank() } ?: "Shortcut"
+
+            if (shortcutIntent == null) {
                 Log.w(TAG, "No shortcut intent found in legacy shortcut request")
                 setResult(RESULT_CANCELED)
+                finish()
+                return
             }
+
+            val packageName = shortcutIntent.`package`
+                ?: shortcutIntent.component?.packageName
+                ?: "unknown"
+
+            confirmExternalShortcutPin(
+                shortcutName = shortcutName,
+                packageName = packageName,
+                shortcutIdPrefix = "legacy",
+                setActivityResult = true
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Error handling legacy shortcut", e)
             showShortToast("Error creating shortcut")
             setResult(RESULT_CANCELED)
+            finish()
         }
-        
-        finish()
     }
-    
+
     /**
      * Handle INSTALL_SHORTCUT broadcast (converted to activity start).
-     * This is another legacy mechanism for shortcut installation.
+     * Prompts the user for confirmation before installing external shortcuts.
      */
     private fun handleInstallShortcut(intent: Intent) {
         try {
@@ -210,40 +187,71 @@ class PinShortcutActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra(Intent.EXTRA_SHORTCUT_INTENT)
             }
-            
-            val shortcutName = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME) ?: "Shortcut"
-            
-            if (shortcutIntent != null) {
-                val packageName = shortcutIntent.`package` 
-                    ?: shortcutIntent.component?.packageName
-                    ?: "unknown"
-                
-                val shortcutId = "install_${System.currentTimeMillis()}"
-                
-                Log.d(TAG, "Install shortcut: $packageName/$shortcutId ($shortcutName)")
-                
+
+            val shortcutName = intent.getStringExtra(Intent.EXTRA_SHORTCUT_NAME)?.takeIf { it.isNotBlank() } ?: "Shortcut"
+
+            if (shortcutIntent == null) {
+                finish()
+                return
+            }
+
+            val packageName = shortcutIntent.`package`
+                ?: shortcutIntent.component?.packageName
+                ?: "unknown"
+
+            confirmExternalShortcutPin(
+                shortcutName = shortcutName,
+                packageName = packageName,
+                shortcutIdPrefix = "install",
+                setActivityResult = false
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error handling install shortcut", e)
+            finish()
+        }
+    }
+
+    private fun confirmExternalShortcutPin(
+        shortcutName: String,
+        packageName: String,
+        shortcutIdPrefix: String,
+        setActivityResult: Boolean
+    ) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.pin_shortcut_confirm_title))
+            .setMessage(getString(R.string.pin_shortcut_confirm_message, shortcutName, packageName))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val shortcutId = "${shortcutIdPrefix}_${System.currentTimeMillis()}"
+                Log.d(TAG, "Confirmed external shortcut: $packageName/$shortcutId ($shortcutName)")
                 val added = PinnedShortcutUtility.addPinnedShortcut(
                     context = this,
                     packageName = packageName,
                     shortcutId = shortcutId,
                     label = shortcutName
                 )
-                
                 if (added) {
-                    showShortToast("Shortcut installed: $shortcutName")
-                    
+                    showShortToast("Shortcut added: $shortcutName")
                     try {
                         val appsRepo = com.github.gezimos.inkos.data.repository.AppsRepository.getInstance(application)
                         appsRepo.onPackageChanged()
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to refresh app list", e)
                     }
+                    if (setActivityResult) setResult(RESULT_OK)
+                } else {
+                    showShortToast("Shortcut already exists")
+                    if (setActivityResult) setResult(RESULT_CANCELED)
                 }
+                finish()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error handling install shortcut", e)
-        }
-        
-        finish()
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                if (setActivityResult) setResult(RESULT_CANCELED)
+                finish()
+            }
+            .setOnCancelListener {
+                if (setActivityResult) setResult(RESULT_CANCELED)
+                finish()
+            }
+            .show()
     }
 }

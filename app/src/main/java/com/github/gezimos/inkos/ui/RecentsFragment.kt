@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -186,9 +186,9 @@ class RecentsFragment : Fragment() {
                 }
                 
                 // Use consolidated State from ViewModel
-                val appsDrawer by viewModel.appsDrawerUiState.collectAsState()
+                val appsDrawer by viewModel.appsDrawerUiState.collectAsStateWithLifecycle()
                 
-                val isEditMode by EditModeHelper.isEditModeFlow.collectAsState()
+                val isEditMode by EditModeHelper.isEditModeFlow.collectAsStateWithLifecycle()
 
                 var showStats by remember { mutableStateOf(appsDrawer.recentsDefaultView == 1) }
                 LaunchedEffect(appsDrawer.recentsDefaultView) {
@@ -666,7 +666,8 @@ class RecentsFragment : Fragment() {
 
             installedApps
                 .filterNot { app ->
-                    // Exclude inkOS and inkOS debug from recents
+                    // Exclude inkOS and this fork from recents
+                    app.activityPackage == context.packageName ||
                     app.activityPackage == "app.inkos" ||
                     app.activityPackage == "app.inkos.debug"
                 }

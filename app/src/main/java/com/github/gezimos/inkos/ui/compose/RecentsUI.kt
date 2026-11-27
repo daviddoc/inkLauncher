@@ -377,7 +377,8 @@ fun RecentAppItem(
                                 iconTintColor = textColor,
                                 iconInvertColor = if (isSelected && isDpadMode) invertedHighlightTextColor else null,
                                 iconTintContrast = uiState.iconTintContrast,
-                                iconBgColor = bgColor
+                                iconBgColor = bgColor,
+                                iconPackFallbackMode = uiState.iconPackFallbackMode
                             )
                         }
                     }
@@ -494,7 +495,8 @@ fun RecentAppItem(
                                 iconTintColor = textColor,
                                 iconInvertColor = if (isSelected && isDpadMode) invertedHighlightTextColor else null,
                                 iconTintContrast = uiState.iconTintContrast,
-                                iconBgColor = bgColor
+                                iconBgColor = bgColor,
+                                iconPackFallbackMode = uiState.iconPackFallbackMode
                             )
                         }
                     }

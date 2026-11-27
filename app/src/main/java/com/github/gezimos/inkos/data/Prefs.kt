@@ -1,5 +1,6 @@
 package com.github.gezimos.inkos.data
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.UserHandle
@@ -10,6 +11,7 @@ import com.github.gezimos.inkos.helper.getUserHandleFromString
 import com.github.gezimos.inkos.helper.isSystemInDarkMode
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -324,6 +326,10 @@ class Prefs(val context: Context) {
         SHOW_CLOCK, CLOCK_MODE, CLOCK_STYLE, SHOW_AM_PM, SHOW_SECOND_CLOCK,
         SECOND_CLOCK_OFFSET_HOURS, "SHOW_DATE_BATTERY_COMBO", "SHOW_NOTIFICATION_COUNT", "NOTIFICATION_COUNT_SOURCE", "DATE_FORMAT_STYLE",
         Constants.PrefKeys.BOTTOM_WIDGET_TYPE, QUOTE_TEXT, "top_widget_margin", "bottom_widget_margin",
+        Constants.PrefKeys.HOME_CLOCK_DATE_GAP, Constants.PrefKeys.HOME_CLOCK_APPS_GAP, Constants.PrefKeys.HOME_APPS_WIDGET_GAP,
+        Constants.PrefKeys.WIDGET_SWIPE_THRESHOLD, Constants.PrefKeys.WIDGET_LONG_SWIPE_THRESHOLD,
+        Constants.PrefKeys.WIDGET_INFINITE_SCROLL, Constants.PrefKeys.WIDGET_INDICATOR_POSITION, Constants.PrefKeys.WIDGET_DEBUG_BORDER,
+        Constants.PrefKeys.STATUS_BAR, Constants.PrefKeys.NAVIGATION_BAR,
         TEXT_ISLANDS, TEXT_ISLANDS_INVERTED, TEXT_ISLANDS_SHAPE,
         "SHOW_DATE", SHOW_QUOTE, SMALL_CAPS_APPS, ALL_CAPS_APPS,
         SHOW_AUDIO_WIDGET_ENABLE,
@@ -697,10 +703,17 @@ class Prefs(val context: Context) {
     private val NOTIFICATION_SWITCHES_STATE_KEY = "notification_switches_state"
 
     fun saveToString(): String {
-        val all: HashMap<String, Any?> = HashMap(prefs.all)
-        all.remove(Constants.PrefKeys.EVENTS_CALENDAR_ID)
-        all.remove(Constants.PrefKeys.EVENTS_CALENDAR_NAME)
+        val all = BackupSanitizer.stripDeviceSpecificKeys(prefs.all)
         return Gson().toJson(all)
+    }
+
+    private fun isValidAndroidWidgetId(widgetId: Int): Boolean {
+        if (widgetId == -1) return false
+        return try {
+            AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId) != null
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun loadFromString(json: String) {
@@ -708,6 +721,7 @@ class Prefs(val context: Context) {
             val all: HashMap<String, Any?> =
                 Gson().fromJson(json, object : TypeToken<HashMap<String, Any?>>() {}.type)
             val pm = context.packageManager
+            val filesDir = context.filesDir
             for ((key, value) in all) {
                 if (key in deprecatedImportKeys) continue
                 if (key == "allowed_notification_apps" || key == "allowed_badge_notification_apps" ||
@@ -735,12 +749,66 @@ class Prefs(val context: Context) {
                     continue
                 }
                 if (key == "custom_font_paths") {
-                    val set = when (value) {
-                        is Collection<*> -> value.filterIsInstance<String>().toMutableSet()
-                        is String -> mutableSetOf(value)
-                        else -> mutableSetOf<String>()
+                    val rawPaths = when (value) {
+                        is Collection<*> -> value.filterIsInstance<String>()
+                        is String -> listOf(value)
+                        else -> emptyList()
                     }
-                    putStringSet(key, set)
+                    putStringSet(key, BackupSanitizer.sanitizeFontPaths(filesDir, rawPaths))
+                    continue
+                }
+                if (key == INKOS_WALLPAPER_PATH) {
+                    val safeWallpaper = (value as? String)?.let { BackupSanitizer.sanitizeWallpaperPath(filesDir, it) }
+                    if (safeWallpaper != null) {
+                        putString(key, safeWallpaper)
+                    } else {
+                        remove(key)
+                    }
+                    continue
+                }
+                if (key == Constants.PrefKeys.ANDROID_WIDGET_ID && value is Number) {
+                    val importedId = value.toInt()
+                    putInt(key, if (isValidAndroidWidgetId(importedId)) importedId else -1)
+                    continue
+                }
+                if (key == Constants.PrefKeys.HOME_WIDGETS_LIST && value is String) {
+                    val sanitizedJson = BackupSanitizer.sanitizeHomeWidgetsJson(
+                        json = value,
+                        baseDir = filesDir,
+                        isValidWidgetId = ::isValidAndroidWidgetId
+                    )
+                    if (sanitizedJson != null) {
+                        putString(key, sanitizedJson)
+                    }
+                    continue
+                }
+                if (key == Constants.PrefKeys.BOOKMARKS_URL) {
+                    val safeUrl = BackupSanitizer.sanitizeWebUrl(value as? String)
+                    if (safeUrl != null) {
+                        putString(key, safeUrl)
+                    }
+                    continue
+                }
+                if (key == Constants.PrefKeys.WEATHER_CITIES_JSON) {
+                    val safeCities = BackupSanitizer.sanitizeWeatherCitiesJson(value as? String)
+                    if (safeCities != null) {
+                        putString(key, safeCities)
+                    }
+                    continue
+                }
+                if (key == Constants.PrefKeys.WEATHER_PROVIDER) {
+                    putString(key, BackupSanitizer.sanitizeWeatherProvider(value as? String))
+                    continue
+                }
+                if (key == Constants.PrefKeys.ICON_PACK_FALLBACK_MODE) {
+                    val parsed = (value as? Number)?.toInt() ?: Constants.IconPackFallbackMode.AUTO
+                    putInt(key, Constants.IconPackFallbackMode.clamp(parsed))
+                    continue
+                }
+                if (key == Constants.PrefKeys.BOOKMARKS_LAST_SYNC_AT ||
+                    key == Constants.PrefKeys.BOOKMARKS_SAVED_AT ||
+                    key == Constants.PrefKeys.WEATHER_LAST_SYNC_AT
+                ) {
                     continue
                 }
                 when (value) {
@@ -957,6 +1025,62 @@ class Prefs(val context: Context) {
                 ?: Constants.BottomWidgetType.Quote.value
         }
         set(value) = prefs.edit { putString(Constants.PrefKeys.BOTTOM_WIDGET_TYPE, value) }
+
+    var homeWidgets: List<HomeWidgetEntry>
+        get() {
+            if (!prefs.contains(Constants.PrefKeys.HOME_WIDGETS_LIST)) {
+                return HomeWidgetSerializer.createDefaultFromLegacy(this)
+            }
+            val json = prefs.getString(Constants.PrefKeys.HOME_WIDGETS_LIST, null)
+            return HomeWidgetSerializer.fromJson(json) ?: emptyList()
+        }
+        set(value) {
+            prefs.edit { putString(Constants.PrefKeys.HOME_WIDGETS_LIST, HomeWidgetSerializer.toJson(value)) }
+        }
+
+    var activeHomeWidgetIndex: Int
+        get() = prefs.getInt(Constants.PrefKeys.HOME_ACTIVE_WIDGET_INDEX, 0).coerceAtLeast(0)
+        set(value) = prefs.edit { putInt(Constants.PrefKeys.HOME_ACTIVE_WIDGET_INDEX, value.coerceAtLeast(0)) }
+
+    var widgetDebugBorder: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.WIDGET_DEBUG_BORDER, false)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.WIDGET_DEBUG_BORDER, value) }
+
+    var widgetSwipeThreshold: Int
+        get() = prefs.getInt(
+            Constants.PrefKeys.WIDGET_SWIPE_THRESHOLD,
+            Constants.DEFAULT_WIDGET_SWIPE_THRESHOLD
+        ).coerceIn(Constants.MIN_WIDGET_SWIPE_THRESHOLD, Constants.MAX_WIDGET_SWIPE_THRESHOLD)
+        set(value) = prefs.edit {
+            putInt(
+                Constants.PrefKeys.WIDGET_SWIPE_THRESHOLD,
+                value.coerceIn(Constants.MIN_WIDGET_SWIPE_THRESHOLD, Constants.MAX_WIDGET_SWIPE_THRESHOLD)
+            )
+        }
+
+    var widgetLongSwipeThreshold: Int
+        get() = prefs.getInt(
+            Constants.PrefKeys.WIDGET_LONG_SWIPE_THRESHOLD,
+            Constants.DEFAULT_WIDGET_LONG_SWIPE_THRESHOLD
+        ).coerceIn(Constants.MIN_WIDGET_LONG_SWIPE_THRESHOLD, Constants.MAX_WIDGET_LONG_SWIPE_THRESHOLD)
+        set(value) = prefs.edit {
+            putInt(
+                Constants.PrefKeys.WIDGET_LONG_SWIPE_THRESHOLD,
+                value.coerceIn(Constants.MIN_WIDGET_LONG_SWIPE_THRESHOLD, Constants.MAX_WIDGET_LONG_SWIPE_THRESHOLD)
+            )
+        }
+
+    var widgetInfiniteScroll: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.WIDGET_INFINITE_SCROLL, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.WIDGET_INFINITE_SCROLL, value) }
+
+    var widgetIndicatorPosition: WidgetIndicatorPosition
+        get() = WidgetIndicatorPosition.fromValue(
+            prefs.getString(Constants.PrefKeys.WIDGET_INDICATOR_POSITION, WidgetIndicatorPosition.NONE.value)
+        )
+        set(value) = prefs.edit {
+            putString(Constants.PrefKeys.WIDGET_INDICATOR_POSITION, value.value)
+        }
 
     var showAndroidWidget: Boolean
         get() = bottomWidgetType == Constants.BottomWidgetType.AndroidWidget.value
@@ -1573,8 +1697,12 @@ class Prefs(val context: Context) {
         get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_AUTO_LAUNCH, true)
         set(value) = prefs.edit { putBoolean(Constants.PrefKeys.APP_DRAWER_AUTO_LAUNCH, value) }
 
+    var appDrawerSearchAppsEnabled: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_APPS, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_APPS, value) }
+
     var appDrawerSearchContactsEnabled: Boolean
-        get() = prefs.getBoolean(APP_DRAWER_SEARCH_CONTACTS, false)
+        get() = prefs.getBoolean(APP_DRAWER_SEARCH_CONTACTS, true)
         set(value) = prefs.edit { putBoolean(APP_DRAWER_SEARCH_CONTACTS, value) }
 
     /** Null means "all accounts" (default). Empty set means none selected. */
@@ -1585,12 +1713,27 @@ class Prefs(val context: Context) {
             else putStringSet(APP_DRAWER_SEARCH_CONTACT_ACCOUNTS, value)
         }
 
+    var appDrawerSearchCalculatorEnabled: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_CALCULATOR, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_CALCULATOR, value) }
+
     var appDrawerSearchWebEnabled: Boolean
-        get() = prefs.getBoolean(APP_DRAWER_SEARCH_WEB, false)
+        get() = prefs.getBoolean(APP_DRAWER_SEARCH_WEB, true)
         set(value) = prefs.edit { putBoolean(APP_DRAWER_SEARCH_WEB, value) }
 
+    var webSearchEngines: List<com.github.gezimos.inkos.helper.WebSearchEngine>
+        get() = com.github.gezimos.inkos.helper.WebSearchHelper.parseEngines(
+            prefs.getString(Constants.PrefKeys.APP_DRAWER_SEARCH_WEB_ENGINES, null)
+        )
+        set(value) = prefs.edit {
+            putString(
+                Constants.PrefKeys.APP_DRAWER_SEARCH_WEB_ENGINES,
+                com.github.gezimos.inkos.helper.WebSearchHelper.serializeEngines(value)
+            )
+        }
+
     var appDrawerSearchSettingsEnabled: Boolean
-        get() = prefs.getBoolean(APP_DRAWER_SEARCH_SETTINGS, false)
+        get() = prefs.getBoolean(APP_DRAWER_SEARCH_SETTINGS, true)
         set(value) = prefs.edit { putBoolean(APP_DRAWER_SEARCH_SETTINGS, value) }
 
     var appDrawerSearchMusicEnabled: Boolean
@@ -1604,6 +1747,10 @@ class Prefs(val context: Context) {
     var appDrawerSearchHiddenAppsEnabled: Boolean
         get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_HIDDEN_APPS, false)
         set(value) = prefs.edit { putBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_HIDDEN_APPS, value) }
+
+    var appDrawerSearchBookmarksEnabled: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_BOOKMARKS, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.APP_DRAWER_SEARCH_BOOKMARKS, value) }
 
     var appDrawerAzFilter: Boolean
         get() = prefs.getBoolean(Constants.PrefKeys.APP_DRAWER_AZ_FILTER, true)
@@ -1687,6 +1834,15 @@ class Prefs(val context: Context) {
         get() = prefs.getString(SELECTED_ICON_PACK_PACKAGE, "") ?: ""
         set(value) = prefs.edit { putString(SELECTED_ICON_PACK_PACKAGE, value) }
 
+    // Fallback style for apps not found inside the selected icon pack (0=Auto, 1=Minimal, 2=Monochrome, 3=Filled, 4=Original)
+    var iconPackFallbackMode: Int
+        get() = Constants.IconPackFallbackMode.clamp(
+            prefs.getInt(Constants.PrefKeys.ICON_PACK_FALLBACK_MODE, Constants.IconPackFallbackMode.AUTO)
+        )
+        set(value) = prefs.edit {
+            putInt(Constants.PrefKeys.ICON_PACK_FALLBACK_MODE, Constants.IconPackFallbackMode.clamp(value))
+        }
+
     var homeAppCharLimit: Int
         get() = prefs.getInt("home_app_char_limit", 20) // default to 20
         set(value) = prefs.edit { putInt("home_app_char_limit", value) }
@@ -1698,6 +1854,18 @@ class Prefs(val context: Context) {
     var bottomWidgetMargin: Int
         get() = prefs.getInt("bottom_widget_margin", dimenDp(R.dimen.default_bottom_widget_margin))
         set(value) = prefs.edit { putInt("bottom_widget_margin", value) }
+
+    var homeClockDateGap: Int
+        get() = prefs.getInt(Constants.PrefKeys.HOME_CLOCK_DATE_GAP, 6)
+        set(value) = prefs.edit { putInt(Constants.PrefKeys.HOME_CLOCK_DATE_GAP, value.coerceIn(0, Constants.MAX_CLOCK_DATE_GAP)) }
+
+    var homeClockAppsGap: Int
+        get() = prefs.getInt(Constants.PrefKeys.HOME_CLOCK_APPS_GAP, 48)
+        set(value) = prefs.edit { putInt(Constants.PrefKeys.HOME_CLOCK_APPS_GAP, value.coerceIn(0, Constants.MAX_CLOCK_APPS_GAP)) }
+
+    var homeAppsWidgetGap: Int
+        get() = prefs.getInt(Constants.PrefKeys.HOME_APPS_WIDGET_GAP, 16)
+        set(value) = prefs.edit { putInt(Constants.PrefKeys.HOME_APPS_WIDGET_GAP, value.coerceIn(0, Constants.MAX_APPS_WIDGET_GAP)) }
 
     // Recents screen preferences
     // 0 = Recents (last used), 1 = Most Used
@@ -1821,6 +1989,86 @@ class Prefs(val context: Context) {
     var inkosWallpaperResourceId: Int
         get() = prefs.getInt(INKOS_WALLPAPER_RESOURCE_ID, 0)
         set(value) = prefs.edit { putInt(INKOS_WALLPAPER_RESOURCE_ID, value) }
+
+    var bookmarksUrl: String
+        get() = prefs.getString(Constants.PrefKeys.BOOKMARKS_URL, Constants.DEFAULT_BOOKMARKS_URL)
+            ?.takeIf { it.isNotBlank() } ?: Constants.DEFAULT_BOOKMARKS_URL
+        set(value) = prefs.edit { putString(Constants.PrefKeys.BOOKMARKS_URL, value.trim()) }
+
+    var bookmarksShowFolderIcons: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.BOOKMARKS_SHOW_FOLDER_ICONS, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.BOOKMARKS_SHOW_FOLDER_ICONS, value) }
+
+    var bookmarksShowBookmarkIcons: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.BOOKMARKS_SHOW_BOOKMARK_ICONS, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.BOOKMARKS_SHOW_BOOKMARK_ICONS, value) }
+
+    var bookmarksLastSyncAt: Long
+        get() = prefs.getLong(Constants.PrefKeys.BOOKMARKS_LAST_SYNC_AT, 0L)
+        set(value) = prefs.edit { putLong(Constants.PrefKeys.BOOKMARKS_LAST_SYNC_AT, value) }
+
+    var bookmarksSavedAt: String
+        get() = prefs.getString(Constants.PrefKeys.BOOKMARKS_SAVED_AT, "") ?: ""
+        set(value) = prefs.edit { putString(Constants.PrefKeys.BOOKMARKS_SAVED_AT, value) }
+
+    var weatherCitiesJson: String
+        get() = prefs.getString(Constants.PrefKeys.WEATHER_CITIES_JSON, "") ?: ""
+        set(value) = prefs.edit { putString(Constants.PrefKeys.WEATHER_CITIES_JSON, value) }
+
+    var weatherActiveCityId: String
+        get() = prefs.getString(Constants.PrefKeys.WEATHER_ACTIVE_CITY_ID, "") ?: ""
+        set(value) = prefs.edit { putString(Constants.PrefKeys.WEATHER_ACTIVE_CITY_ID, value) }
+
+    var weatherTempUnit: String
+        get() = prefs.getString(Constants.PrefKeys.WEATHER_TEMP_UNIT, "CELSIUS") ?: "CELSIUS"
+        set(value) = prefs.edit { putString(Constants.PrefKeys.WEATHER_TEMP_UNIT, value) }
+
+    var weatherWindUnit: String
+        get() = prefs.getString(Constants.PrefKeys.WEATHER_WIND_UNIT, "KMH") ?: "KMH"
+        set(value) = prefs.edit { putString(Constants.PrefKeys.WEATHER_WIND_UNIT, value) }
+
+    var weatherShowAirQuality: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.WEATHER_SHOW_AIR_QUALITY, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.WEATHER_SHOW_AIR_QUALITY, value) }
+
+    var weatherShowSunMoon: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.WEATHER_SHOW_SUN_MOON, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.WEATHER_SHOW_SUN_MOON, value) }
+
+    var weatherProvider: String
+        get() = prefs.getString(Constants.PrefKeys.WEATHER_PROVIDER, "OPEN_METEO") ?: "OPEN_METEO"
+        set(value) = prefs.edit { putString(Constants.PrefKeys.WEATHER_PROVIDER, value) }
+
+    var weatherLastSyncAt: Long
+        get() = prefs.getLong(Constants.PrefKeys.WEATHER_LAST_SYNC_AT, 0L)
+        set(value) = prefs.edit { putLong(Constants.PrefKeys.WEATHER_LAST_SYNC_AT, value) }
+
+    var showDateWeather: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.SHOW_DATE_WEATHER, false)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.SHOW_DATE_WEATHER, value) }
+
+    var backgroundSyncEnabled: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.BACKGROUND_SYNC_ENABLED, true)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.BACKGROUND_SYNC_ENABLED, value) }
+
+    var backgroundSyncIntervalMinutes: Int
+        get() {
+            val raw = prefs.getInt(
+                Constants.PrefKeys.BACKGROUND_SYNC_INTERVAL_MINUTES,
+                Constants.DEFAULT_BACKGROUND_SYNC_INTERVAL_MINUTES
+            )
+            return if (raw in Constants.BACKGROUND_SYNC_INTERVAL_OPTIONS) raw
+            else Constants.DEFAULT_BACKGROUND_SYNC_INTERVAL_MINUTES
+        }
+        set(value) {
+            val valid = if (value in Constants.BACKGROUND_SYNC_INTERVAL_OPTIONS) value
+            else Constants.DEFAULT_BACKGROUND_SYNC_INTERVAL_MINUTES
+            prefs.edit { putInt(Constants.PrefKeys.BACKGROUND_SYNC_INTERVAL_MINUTES, valid) }
+        }
+
+    var backgroundSyncWifiOnly: Boolean
+        get() = prefs.getBoolean(Constants.PrefKeys.BACKGROUND_SYNC_WIFI_ONLY, false)
+        set(value) = prefs.edit { putBoolean(Constants.PrefKeys.BACKGROUND_SYNC_WIFI_ONLY, value) }
 
     companion object {
 

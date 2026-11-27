@@ -51,6 +51,41 @@ object GestureHelper {
     @Volatile var exclusionY = 0f
     @Volatile var exclusionHeight = 0f
 
+    @Volatile var widgetExclusionLeft = 0f
+    @Volatile var widgetExclusionTop = 0f
+    @Volatile var widgetExclusionRight = 0f
+    @Volatile var widgetExclusionBottom = 0f
+    @Volatile var lastWidgetSwipeTime = 0L
+        private set
+
+    fun setWidgetExclusion(left: Float, top: Float, right: Float, bottom: Float) {
+        widgetExclusionLeft = left
+        widgetExclusionTop = top
+        widgetExclusionRight = right
+        widgetExclusionBottom = bottom
+    }
+
+    fun clearWidgetExclusion() {
+        widgetExclusionLeft = 0f
+        widgetExclusionTop = 0f
+        widgetExclusionRight = 0f
+        widgetExclusionBottom = 0f
+    }
+
+    fun isInWidgetExclusion(x: Float, y: Float): Boolean {
+        val h = widgetExclusionBottom - widgetExclusionTop
+        if (h <= 0f) return false
+        val w = widgetExclusionRight - widgetExclusionLeft
+        val inY = y >= widgetExclusionTop && y <= widgetExclusionBottom
+        val inX = if (w > 0f) (x >= widgetExclusionLeft && x <= widgetExclusionRight) else true
+        return inX && inY
+    }
+
+    fun notifyWidgetSwiped() {
+        lastWidgetSwipeTime = System.currentTimeMillis()
+        lastElementClickTime = lastWidgetSwipeTime
+    }
+
     fun notifyElementClicked() {
         lastElementClickTime = System.currentTimeMillis()
     }
@@ -94,6 +129,12 @@ object GestureHelper {
             }
             Action.OpenHub -> {
                 fragment?.findNavController()?.navigate(R.id.hubFragment)
+            }
+            Action.OpenBookmarks -> {
+                fragment?.findNavController()?.navigate(R.id.bookmarksFragment)
+            }
+            Action.OpenWeather -> {
+                fragment?.findNavController()?.navigate(R.id.weatherFragment)
             }
             Action.OpenSettings -> {
                 fragment?.findNavController()?.navigate(R.id.settingsFragment)
@@ -440,8 +481,14 @@ fun Modifier.gestureHelper(
 
                     // Directional locking from OnSwipeTouchListener
                     if (abs(diffX) > abs(diffY)) {
+                        if (System.currentTimeMillis() - GestureHelper.lastWidgetSwipeTime < 450L) {
+                            return false
+                        }
                         val exH = GestureHelper.exclusionHeight
                         if (exH > 0f && event1.y >= GestureHelper.exclusionY && event1.y <= GestureHelper.exclusionY + exH) {
+                            return false
+                        }
+                        if (GestureHelper.isInWidgetExclusion(event1.x, event1.y)) {
                             return false
                         }
                         // Horizontal swipe dominates

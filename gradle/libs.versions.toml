@@ -3,6 +3,7 @@
 [versions]
 agp = "8.10.1"
 kotlin = "2.1.20"
+secretsGradlePlugin = "2.0.1"
 
 # AndroidX Core and AppCompat
 core-ktx = "1.17.0"
@@ -45,6 +46,8 @@ material-icons-extended = "1.7.8"
 glide = "4.16.0"
 
 # AndroidX Test Libraries
+junit = "4.13.2"
+robolectric = "4.14.1"
 espresso = "3.7.0"
 test-core-ktx = "1.7.0"
 test-runner = "1.7.0"
@@ -62,6 +65,7 @@ palette-ktx = { group = "androidx.palette", name = "palette-ktx", version.ref = 
 
 # Android Lifecycle
 lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-ktx", version.ref = "lifecycle-viewmodel-ktx" }
+lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle-viewmodel-ktx" }
 
 # Navigation
 navigation-fragment-ktx = { group = "androidx.navigation", name = "navigation-fragment-ktx", version.ref = "navigation-fragment-ktx" }
@@ -95,6 +99,8 @@ material-icons-extended = { group = "androidx.compose.material", name = "materia
 glide = { group = "com.github.bumptech.glide", name = "glide", version.ref = "glide" }
 
 # Testing Libraries
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
 espresso-contrib = { group = "androidx.test.espresso", name = "espresso-contrib", version.ref = "espresso" }
 espresso-idling-resource = { group = "androidx.test.espresso", name = "espresso-idling-resource", version.ref = "espresso" }
@@ -110,3 +116,4 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 jetbrains-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }

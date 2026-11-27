@@ -16,11 +16,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
@@ -42,7 +47,11 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
@@ -77,11 +86,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,13 +106,18 @@ import com.github.gezimos.inkos.helper.IconUtility
 import com.github.gezimos.inkos.helper.IconShape
 import androidx.compose.ui.res.stringResource
 import com.github.gezimos.inkos.R
+import com.github.gezimos.inkos.helper.CalculatorResult
+import com.github.gezimos.inkos.helper.ContactAction
+import com.github.gezimos.inkos.helper.ContactItem
 import com.github.gezimos.inkos.helper.IconShapeUtility
 import com.github.gezimos.inkos.helper.ShapeHelper
+import com.github.gezimos.inkos.helper.WebSearchEngine
 import com.github.gezimos.inkos.style.SettingsTheme
 import com.github.gezimos.inkos.style.Theme
 import com.github.gezimos.inkos.style.rememberScreenScale
 import com.github.gezimos.inkos.style.scaled
 import com.github.gezimos.inkos.ui.AppsDrawerState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
 @Composable
@@ -111,11 +127,13 @@ fun AppsDrawerLayout(
     displayApps: List<AppListItem>,
     paddedDisplayApps: List<AppListItem?>,
     isCalculated: Boolean,
+    columns: Int = 1,
     searchFocusRequester: FocusRequester,
     onAppClick: (AppListItem) -> Unit,
     onAppLongClick: (AppListItem) -> Unit,
     onRename: (String, String) -> Unit,
     onSearchQueryChange: (TextFieldValue) -> Unit,
+    onClearSearch: () -> Unit = { onSearchQueryChange(TextFieldValue("")) },
     onSearchAction: () -> Unit,
     onInteract: () -> Unit,
     onCloseMenu: () -> Unit,
@@ -126,13 +144,25 @@ fun AppsDrawerLayout(
     isFavoriteChecked: ((AppListItem) -> Boolean)? = null,
     onReorderFavorites: ((Int, Int) -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
-    homePagesNum: Int = 1
+    homePagesNum: Int = 1,
+    searchResults: List<AppListItem> = emptyList(),
+    contactsById: Map<String, ContactItem> = emptyMap(),
+    calculatorResult: CalculatorResult? = null,
+    activeWebEngines: List<WebSearchEngine> = emptyList(),
+    showContactsPermissionPrompt: Boolean = false,
+    onContactAction: (ContactItem, ContactAction) -> Unit = { _, _ -> },
+    onCopyCalculatorResult: (String) -> Unit = {},
+    onCopyCalculatorOperation: (String) -> Unit = {},
+    onWebEngineClick: (WebSearchEngine) -> Unit = {},
+    onOpenSearchSettings: (() -> Unit)? = null,
+    onManageWebEngines: () -> Unit = {},
+    onRequestContactsPermission: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val screenScale = rememberScreenScale()
     // Compute after textMeasurer
-    val isSearchActive = !state.isHiddenAppsMode && state.searchQuery.text.isNotBlank()
+    val isSearchActive = !state.isHiddenAppsMode && state.azFilterLetter == null && state.searchQuery.text.isNotBlank()
     val customPath = uiState.customFontPath
     val appTypefaceNullable = remember(uiState.appsFont, customPath) { uiState.appsFont.getFont(ctx, customPath) }
     val appFontFamily = remember(appTypefaceNullable) {
@@ -229,172 +259,279 @@ fun AppsDrawerLayout(
                     )
                 }
             } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        userScrollEnabled = false
-                    ) {
-                        if (state.flag == Constants.AppDrawerFlag.SetHomeApp || state.flag == Constants.AppDrawerFlag.HiddenApps || state.flag == Constants.AppDrawerFlag.EditFavorites || state.flag == Constants.AppDrawerFlag.EditHiddenApps) {
-                            item(key = "title") {
-                                val titleText = when (state.flag) {
-                                    Constants.AppDrawerFlag.SetHomeApp -> "SELECT APP"
-                                    Constants.AppDrawerFlag.HiddenApps -> "HIDDEN APPS"
-                                    Constants.AppDrawerFlag.EditFavorites -> "$selectedFavoritesCount/$maxFavorites apps"
-                                    Constants.AppDrawerFlag.EditHiddenApps -> "$selectedFavoritesCount hidden"
-                                    else -> ""
-                                }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (state.flag == Constants.AppDrawerFlag.SetHomeApp || state.flag == Constants.AppDrawerFlag.HiddenApps || state.flag == Constants.AppDrawerFlag.EditFavorites || state.flag == Constants.AppDrawerFlag.EditHiddenApps) {
+                        val titleText = when (state.flag) {
+                            Constants.AppDrawerFlag.SetHomeApp -> "SELECT APP"
+                            Constants.AppDrawerFlag.HiddenApps -> "HIDDEN APPS"
+                            Constants.AppDrawerFlag.EditFavorites -> "$selectedFavoritesCount/$maxFavorites apps"
+                            Constants.AppDrawerFlag.EditHiddenApps -> "$selectedFavoritesCount hidden"
+                            else -> ""
+                        }
 
-                                val hasDone = onDone != null
-                                val titleClickable = onTitleClick != null
-                                // HiddenApps: title-click affordance rendered as an edit icon (no Done button)
-                                val showEditIcon = titleClickable && !hasDone
-                                val isEditTitle = state.flag == Constants.AppDrawerFlag.EditFavorites || state.flag == Constants.AppDrawerFlag.EditHiddenApps
-                                val isRightAlignedTitle = uiState.appDrawerAlignment == 2
-                                val titleArrangement = when {
-                                    hasDone || showEditIcon -> Arrangement.SpaceBetween
-                                    uiState.appDrawerAlignment == 1 -> Arrangement.Center
-                                    isRightAlignedTitle -> Arrangement.End
-                                    else -> Arrangement.Start
-                                }
-                                Row(
+                        val hasDone = onDone != null
+                        val titleClickable = onTitleClick != null
+                        // HiddenApps: title-click affordance rendered as an edit icon (no Done button)
+                        val showEditIcon = titleClickable && !hasDone
+                        val isEditTitle = state.flag == Constants.AppDrawerFlag.EditFavorites || state.flag == Constants.AppDrawerFlag.EditHiddenApps
+                        val isRightAlignedTitle = uiState.appDrawerAlignment == 2
+                        val titleArrangement = when {
+                            hasDone || showEditIcon -> Arrangement.SpaceBetween
+                            uiState.appDrawerAlignment == 1 -> Arrangement.Center
+                            isRightAlignedTitle -> Arrangement.End
+                            else -> Arrangement.Start
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = uiState.appDrawerGap.dp),
+                            horizontalArrangement = titleArrangement,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val headerHighlightColor = Theme.colors.text
+                            val headerBgColor = Theme.colors.background
+                            val headerPadPx = with(density) { 8.dp.toPx() }
+                            fun headerHighlightMod(focused: Boolean): Modifier = if (focused && state.isDpadMode) {
+                                Modifier
+                                    .graphicsLayer(clip = false)
+                                    .drawBehind {
+                                        val w = size.width + headerPadPx * 2
+                                        val cr = ShapeHelper.getCornerRadius(
+                                            textIslandsShape = uiState.textIslandsShape,
+                                            height = size.height,
+                                            density = density
+                                        )
+                                        drawRoundRect(
+                                            color = headerHighlightColor,
+                                            topLeft = Offset(-headerPadPx, 0f),
+                                            size = Size(w.coerceAtLeast(0f), size.height),
+                                            cornerRadius = cr
+                                        )
+                                    }
+                            } else Modifier
+                            val doneTextColor = if (state.doneFocused && state.isDpadMode) headerBgColor else Theme.colors.text
+                            val doneHighlightMod = headerHighlightMod(state.doneFocused)
+                            val titleTextColor = if (state.titleFocused && state.isDpadMode) headerBgColor else Theme.colors.text
+                            val titleHighlightMod = headerHighlightMod(state.titleFocused)
+                            val editIconTint = if (state.titleFocused && state.isDpadMode) headerBgColor else Theme.colors.text
+                            val editIcon = @Composable {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = uiState.appDrawerGap.dp),
-                                    horizontalArrangement = titleArrangement,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    val headerHighlightColor = Theme.colors.text
-                                    val headerBgColor = Theme.colors.background
-                                    val headerPadPx = with(density) { 8.dp.toPx() }
-                                    fun headerHighlightMod(focused: Boolean): Modifier = if (focused && state.isDpadMode) {
-                                        Modifier
-                                            .graphicsLayer(clip = false)
-                                            .drawBehind {
-                                                val w = size.width + headerPadPx * 2
-                                                val cr = ShapeHelper.getCornerRadius(
-                                                    textIslandsShape = uiState.textIslandsShape,
-                                                    height = size.height,
-                                                    density = density
-                                                )
+                                        .size(with(density) { uiState.appDrawerSize.sp.scaled(screenScale).toDp() + 8.dp })
+                                        .graphicsLayer(clip = false)
+                                        .drawBehind {
+                                            if (state.titleFocused && state.isDpadMode) {
                                                 drawRoundRect(
                                                     color = headerHighlightColor,
-                                                    topLeft = Offset(-headerPadPx, 0f),
-                                                    size = Size(w.coerceAtLeast(0f), size.height),
-                                                    cornerRadius = cr
+                                                    cornerRadius = CornerRadius(4.dp.toPx())
                                                 )
                                             }
-                                    } else Modifier
-                                    val doneTextColor = if (state.doneFocused && state.isDpadMode) headerBgColor else Theme.colors.text
-                                    val doneHighlightMod = headerHighlightMod(state.doneFocused)
-                                    val titleTextColor = if (state.titleFocused && state.isDpadMode) headerBgColor else Theme.colors.text
-                                    val titleHighlightMod = headerHighlightMod(state.titleFocused)
-                                    val editIconTint = if (state.titleFocused && state.isDpadMode) headerBgColor else Theme.colors.text
-                                    val editIcon = @Composable {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(with(density) { uiState.appDrawerSize.sp.scaled(screenScale).toDp() + 8.dp })
-                                                .graphicsLayer(clip = false)
-                                                .drawBehind {
-                                                    if (state.titleFocused && state.isDpadMode) {
-                                                        drawRoundRect(
-                                                            color = headerHighlightColor,
-                                                            cornerRadius = CornerRadius(4.dp.toPx())
-                                                        )
-                                                    }
-                                                }
-                                                .clickable(
-                                                    indication = null,
-                                                    interactionSource = remember { MutableInteractionSource() }
-                                                ) { onTitleClick!!.invoke() },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Edit,
-                                                contentDescription = "Edit hidden apps",
-                                                tint = editIconTint,
-                                                modifier = Modifier.size(with(density) { uiState.appDrawerSize.sp.scaled(screenScale).toDp() })
-                                            )
                                         }
-                                    }
-                                    // Right-aligned: Done / edit icon on left
-                                    if (hasDone && isRightAlignedTitle) {
-                                        Text(
-                                            text = "Done",
-                                            color = doneTextColor,
-                                            fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                            maxLines = 1,
-                                            fontFamily = appFontFamily,
-                                            modifier = doneHighlightMod.clickable(
-                                                indication = null,
-                                                interactionSource = remember { MutableInteractionSource() }
-                                            ) { onDone!!() }
-                                        )
-                                    }
-                                    if (showEditIcon && isRightAlignedTitle) {
-                                        editIcon()
-                                    }
-                                    Text(
-                                        text = titleText,
-                                        color = if (isEditTitle) titleTextColor else Theme.colors.text,
-                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontFamily = appFontFamily,
-                                        modifier = if (titleClickable && hasDone) {
-                                            titleHighlightMod.clickable(
-                                                indication = null,
-                                                interactionSource = remember { MutableInteractionSource() }
-                                            ) { onTitleClick!!.invoke() }
-                                        } else Modifier
+                                        .clickable(
+                                            indication = null,
+                                            interactionSource = remember { MutableInteractionSource() }
+                                        ) { onTitleClick!!.invoke() },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit hidden apps",
+                                        tint = editIconTint,
+                                        modifier = Modifier.size(with(density) { uiState.appDrawerSize.sp.scaled(screenScale).toDp() })
                                     )
-                                    if (showEditIcon && !isRightAlignedTitle) {
-                                        editIcon()
-                                    }
-                                    // Left/center: Done on right
-                                    if (hasDone && !isRightAlignedTitle) {
-                                        Text(
-                                            text = "Done",
-                                            color = doneTextColor,
-                                            fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                            maxLines = 1,
-                                            fontFamily = appFontFamily,
-                                            modifier = doneHighlightMod.clickable(
-                                                indication = null,
-                                                interactionSource = remember { MutableInteractionSource() }
-                                            ) { onDone!!() }
-                                        )
-                                    }
                                 }
                             }
-                        }
-                        
-                        if (state.searchEnabled && !state.isHiddenAppsMode) {
-                            item(key = "search_field") {
-                                SearchField(
-                                    searchQuery = state.searchQuery,
-                                    onSearchQueryChange = onSearchQueryChange,
-                                    uiState = uiState,
-                                    appFontFamily = appFontFamily,
-                                    focusRequester = searchFocusRequester,
-                                    onInteract = onInteract,
-                                    onSearchAction = onSearchAction,
-                                    isDpadFocused = state.searchFocused,
-                                    azFilterLetter = state.azFilterLetter,
-                                    onClearAzFilter = {
-                                        state.azFilterLetter = null
-                                        state.azFilterSelectedIndex = 0
-                                    }
+                            // Right-aligned: Done / edit icon on left
+                            if (hasDone && isRightAlignedTitle) {
+                                Text(
+                                    text = "Done",
+                                    color = doneTextColor,
+                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                    maxLines = 1,
+                                    fontFamily = appFontFamily,
+                                    modifier = doneHighlightMod.clickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() }
+                                    ) { onDone!!() }
+                                )
+                            }
+                            if (showEditIcon && isRightAlignedTitle) {
+                                editIcon()
+                            }
+                            Text(
+                                text = titleText,
+                                color = if (isEditTitle) titleTextColor else Theme.colors.text,
+                                fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontFamily = appFontFamily,
+                                modifier = if (titleClickable && hasDone) {
+                                    titleHighlightMod.clickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() }
+                                    ) { onTitleClick!!.invoke() }
+                                } else Modifier
+                            )
+                            if (showEditIcon && !isRightAlignedTitle) {
+                                editIcon()
+                            }
+                            // Left/center: Done on right
+                            if (hasDone && !isRightAlignedTitle) {
+                                Text(
+                                    text = "Done",
+                                    color = doneTextColor,
+                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                    maxLines = 1,
+                                    fontFamily = appFontFamily,
+                                    modifier = doneHighlightMod.clickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() }
+                                    ) { onDone!!() }
                                 )
                             }
                         }
-                        
-                        itemsIndexed(
-                            items = paddedDisplayApps,
-                            key = { index, app ->
-                                app?.let { "${it.activityPackage}_${it.activityClass}_${it.user.hashCode()}_$index" }
-                                    ?: "placeholder_${state.currentPage}_$index"
+                    }
+
+                    if (state.searchEnabled && !state.isHiddenAppsMode) {
+                        SearchField(
+                            searchQuery = state.searchQuery,
+                            onSearchQueryChange = onSearchQueryChange,
+                            uiState = uiState,
+                            appFontFamily = appFontFamily,
+                            focusRequester = searchFocusRequester,
+                            onInteract = onInteract,
+                            onSearchAction = onSearchAction,
+                            isDpadFocused = state.searchFocused,
+                            azFilterLetter = state.azFilterLetter,
+                            onClearAzFilter = {
+                                state.azFilterLetter = null
+                                state.azFilterSelectedIndex = 0
+                            },
+                            isSearchActive = isSearchActive,
+                            onClearSearch = onClearSearch,
+                            onOpenSearchSettings = onOpenSearchSettings
+                        )
+                    }
+
+                    if (isSearchActive && state.searchEnabled) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (columns > 1) Modifier.widthIn(max = 760.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
+                                    else Modifier.fillMaxWidth()
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(uiState.appDrawerGap.dp.coerceAtLeast(6.dp)),
+                            userScrollEnabled = true
+                        ) {
+                            if (calculatorResult != null) {
+                                item(key = "calculator_result") {
+                                    CalculatorSearchCard(
+                                        result = calculatorResult,
+                                        uiState = uiState,
+                                        appFontFamily = appFontFamily,
+                                        onCopyResult = { onCopyCalculatorResult(calculatorResult.formattedResult) },
+                                        onCopyOperation = { onCopyCalculatorOperation(calculatorResult.fullText) }
+                                    )
+                                }
                             }
-                        ) { index, app ->
+
+                            itemsIndexed(
+                                items = searchResults,
+                                key = { index, app ->
+                                    "search_${app.activityPackage}_${app.activityClass}_${app.user.hashCode()}_$index"
+                                }
+                            ) { index, app ->
+                                val isContact = app.activityPackage.startsWith(Constants.INTERNAL_CONTACT_PREFIX)
+                                if (isContact) {
+                                    val contactId = app.activityPackage.removePrefix(Constants.INTERNAL_CONTACT_PREFIX)
+                                    ContactSearchRow(
+                                        app = app,
+                                        contact = contactsById[contactId],
+                                        uiState = uiState,
+                                        appFontFamily = appFontFamily,
+                                        iconHeight = iconHeight,
+                                        onContactClick = { onAppClick(app) },
+                                        onActionClick = onContactAction
+                                    )
+                                } else {
+                                    val isWorkProfile = try {
+                                        app.user != android.os.Process.myUserHandle()
+                                    } catch (_: Exception) {
+                                        false
+                                    }
+                                    val isNewlyInstalled = uiState.newlyInstalledApps.contains(app.activityPackage)
+                                    AppItem(
+                                        app = app,
+                                        uiState = uiState,
+                                        appFontFamily = appFontFamily,
+                                        iconHeight = iconHeight,
+                                        isSelected = (index == state.selectedItemIndex),
+                                        isDpadMode = state.isDpadMode && !state.azFilterFocused && !state.doneFocused && !state.titleFocused && !state.dragHandleFocused,
+                                        showRename = (state.renameApp == app && state.showRenameOverlay),
+                                        isWorkProfile = isWorkProfile,
+                                        isNewlyInstalled = isNewlyInstalled,
+                                        onClick = { onAppClick(app) },
+                                        onLongClick = { onAppLongClick(app) },
+                                        onRename = onRename,
+                                        onCloseMenu = onCloseMenu,
+                                        isLastItem = index == searchResults.lastIndex,
+                                        isSearchContext = true
+                                    )
+                                }
+                            }
+
+                            if (showContactsPermissionPrompt) {
+                                item(key = "contacts_permission_prompt") {
+                                    ContactsPermissionPromptRow(
+                                        uiState = uiState,
+                                        appFontFamily = appFontFamily,
+                                        onRequestPermission = onRequestContactsPermission
+                                    )
+                                }
+                            }
+
+                            if (uiState.appDrawerSearchWebEnabled && activeWebEngines.isNotEmpty()) {
+                                item(key = "web_search_section") {
+                                    WebSearchSection(
+                                        query = state.searchQuery.text.trim(),
+                                        engines = activeWebEngines,
+                                        uiState = uiState,
+                                        appFontFamily = appFontFamily,
+                                        onEngineClick = onWebEngineClick,
+                                        onConfigureEngines = onManageWebEngines
+                                    )
+                                }
+                            }
+
+                            if (calculatorResult == null &&
+                                searchResults.isEmpty() &&
+                                !showContactsPermissionPrompt &&
+                                (!uiState.appDrawerSearchWebEnabled || activeWebEngines.isEmpty())
+                            ) {
+                                item(key = "no_search_results") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 24.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "No results found",
+                                            color = Theme.colors.text.copy(alpha = 0.6f),
+                                            fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                            fontFamily = appFontFamily
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "search_bottom_spacer") {
+                                Spacer(modifier = Modifier.height(16.dp))
+                            }
+                        }
+                    } else {
+                        val renderSlot: @Composable (Int, AppListItem?, Boolean) -> Unit = { index, app, isLastInColumn ->
                             if (app != null) {
                                 val isWorkProfile = try {
                                     app.user != android.os.Process.myUserHandle()
@@ -485,19 +622,70 @@ fun AppsDrawerLayout(
                                             }
                                         }
                                     } } else null,
-                                    isLastItem = index == paddedDisplayApps.lastIndex,
+                                    isLastItem = isLastInColumn,
                                     modifier = sepMod
                                 )
                             } else {
-                                AppPlaceholderItem(uiState = uiState, appFontFamily = appFontFamily, isLastItem = index == paddedDisplayApps.lastIndex)
+                                AppPlaceholderItem(uiState = uiState, appFontFamily = appFontFamily, isLastItem = isLastInColumn)
+                            }
+                        }
+
+                        if (columns > 1) {
+                            val rowsPerCol = ((paddedDisplayApps.size + columns - 1) / columns).coerceAtLeast(1)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("apps_drawer_tablet_grid"),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                            ) {
+                                for (col in 0 until columns) {
+                                    val start = col * rowsPerCol
+                                    val end = (start + rowsPerCol).coerceAtMost(paddedDisplayApps.size)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        for (slotIdx in start until end) {
+                                            renderSlot(slotIdx, paddedDisplayApps[slotIdx], slotIdx == end - 1)
+                                        }
+                                        val missing = rowsPerCol - (end - start).coerceAtLeast(0)
+                                        for (m in 0 until missing) {
+                                            AppPlaceholderItem(
+                                                uiState = uiState,
+                                                appFontFamily = appFontFamily,
+                                                isLastItem = m == missing - 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                userScrollEnabled = false
+                            ) {
+                                itemsIndexed(
+                                    items = paddedDisplayApps,
+                                    key = { index, app ->
+                                        app?.let { "${it.activityPackage}_${it.activityClass}_${it.user.hashCode()}_$index" }
+                                            ?: "placeholder_${state.currentPage}_$index"
+                                    }
+                                ) { index, app ->
+                                    renderSlot(index, app, index == paddedDisplayApps.lastIndex)
+                                }
                             }
                         }
                     }
-
                 }
             }
-
     }
+}
 @Composable
 private fun SearchField(
     searchQuery: TextFieldValue,
@@ -509,9 +697,14 @@ private fun SearchField(
     onSearchAction: (() -> Unit)? = null,
     isDpadFocused: Boolean = false,
     azFilterLetter: Char? = null,
-    onClearAzFilter: (() -> Unit)? = null
+    onClearAzFilter: (() -> Unit)? = null,
+    isSearchActive: Boolean = false,
+    onClearSearch: (() -> Unit)? = null,
+    onOpenSearchSettings: (() -> Unit)? = null
 ) {
     val screenScale = rememberScreenScale()
+    val context = LocalContext.current
+    val view = LocalView.current
     var isFocused by remember { mutableStateOf(false) }
 
     val boxAlignment = remember(uiState.appDrawerAlignment) {
@@ -522,24 +715,23 @@ private fun SearchField(
         }
     }
 
-    val searchHighlightColor = Theme.colors.text
-    val density = LocalDensity.current
-
     val isAzMode = azFilterLetter != null
+    val iconShape = remember(uiState.textIslandsShape) {
+        ShapeHelper.getRoundedCornerShape(uiState.textIslandsShape, pillRadius = 18.dp, roundedRadius = 8.dp)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (uiState.appDrawerAzFilter) {
-                    if (uiState.appDrawerAlignment == 2) Modifier.padding(start = azSidebarWidth.scaled(rememberScreenScale()))
-                    else Modifier.padding(end = azSidebarWidth.scaled(rememberScreenScale()))
+                if (uiState.appDrawerAzFilter && !isSearchActive) {
+                    if (uiState.appDrawerAlignment == 2) Modifier.padding(start = azSidebarWidth.scaled(screenScale))
+                    else Modifier.padding(end = azSidebarWidth.scaled(screenScale))
                 } else {
                     Modifier
                 }
             )
-            .padding(bottom = uiState.appDrawerGap.dp)
-            ,
+            .padding(bottom = uiState.appDrawerGap.dp),
         contentAlignment = boxAlignment
     ) {
         if (isAzMode) {
@@ -560,126 +752,189 @@ private fun SearchField(
                 )
             }
         } else {
-        // Adapt layout to alignment
-        val alignmentPref = uiState.appDrawerAlignment
-        val textAlign = if (alignmentPref == 2) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start
-        val prefixChar = if (alignmentPref == 2) "<" else ">"
-        val showPrefix = !isFocused && searchQuery.text.isEmpty()
-        val basicTextStyle = TextStyle(
-            color = Theme.colors.text,
-            fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-            fontFamily = appFontFamily,
-            textAlign = textAlign
-        )
+            val alignmentPref = uiState.appDrawerAlignment
+            val textAlign = if (alignmentPref == 2) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start
+            val prefixChar = if (alignmentPref == 2) "<" else ">"
+            val showPrefix = !isFocused && searchQuery.text.isEmpty()
+            val basicTextStyle = TextStyle(
+                color = Theme.colors.text,
+                fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                fontFamily = appFontFamily,
+                textAlign = textAlign
+            )
 
-        CompositionLocalProvider(LocalCursorBlinkEnabled provides false) {
-        BasicTextField(
-            value = searchQuery,
-            onValueChange = onSearchQueryChange,
-            modifier = Modifier
-                .combinedClickable(
-                    onClick = {
-                        try {
-                            focusRequester.requestFocus()
-                        } catch (_: Exception) {
-                        }
-                        onInteract?.invoke()
-                    },
-                    onLongClick = {},
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                )
-                .focusRequester(focusRequester)
-                .onFocusChanged { isFocused = it.isFocused },
-            textStyle = basicTextStyle,
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.colors.text),
-            decorationBox = { innerTextField ->
-                when (alignmentPref) {
-                    1 -> {
-                        // Centered: keep prefix then editable area
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                            if (showPrefix) {
-                                Text(
-                                    text = prefixChar,
-                                    color = Theme.colors.text,
-                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                    fontFamily = appFontFamily
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.text.isEmpty() && !isFocused) {
-                                    Text(
-                                        text = "_",
-                                        color = Theme.colors.text,
-                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                        fontFamily = appFontFamily,
-                                        textAlign = textAlign
-                                    )
+            val actionButtons: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchQuery.text.isNotEmpty() && onClearSearch != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(iconShape)
+                                .clickable {
+                                    onClearSearch()
+                                    try {
+                                        val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                                        imm?.restartInput(view)
+                                    } catch (_: Exception) {}
+                                    try {
+                                        focusRequester.requestFocus()
+                                    } catch (_: Exception) {}
                                 }
-                                innerTextField()
-                            }
+                                .testTag("clear_search_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = Theme.colors.text.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp.scaled(screenScale))
+                            )
                         }
                     }
-                    2 -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.text.isEmpty() && !isFocused) {
-                                    Text(
-                                        text = "_",
-                                        color = Theme.colors.text,
-                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                        fontFamily = appFontFamily,
-                                        textAlign = textAlign,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                                    innerTextField()
-                                }
-                            }
-                            if (showPrefix) {
-                                Text(
-                                    text = prefixChar,
-                                    color = Theme.colors.text,
-                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                    fontFamily = appFontFamily
-                                )
-                            }
-                        }
-                    }
-                    else -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (showPrefix) {
-                                Text(
-                                    text = prefixChar,
-                                    color = Theme.colors.text,
-                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                    fontFamily = appFontFamily
-                                )
-                            }
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (searchQuery.text.isEmpty() && !isFocused) {
-                                    Text(
-                                        text = "_",
-                                        color = Theme.colors.text,
-                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
-                                        fontFamily = appFontFamily
-                                    )
-                                }
-                                innerTextField()
-                            }
+                    if (onOpenSearchSettings != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(iconShape)
+                                .clickable { onOpenSearchSettings() }
+                                .testTag("search_settings_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.cd_search_settings),
+                                tint = Theme.colors.text.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp.scaled(screenScale))
+                            )
                         }
                     }
                 }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = { onSearchAction?.invoke() }
-            )
-        )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (alignmentPref == 2) {
+                    actionButtons()
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    CompositionLocalProvider(LocalCursorBlinkEnabled provides false) {
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                onInteract?.invoke()
+                                onSearchQueryChange(it)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .onFocusChanged {
+                                    isFocused = it.isFocused
+                                    if (it.isFocused) onInteract?.invoke()
+                                }
+                                .testTag("launcher_search_input"),
+                            textStyle = basicTextStyle,
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.colors.text),
+                            decorationBox = { innerTextField ->
+                                when (alignmentPref) {
+                                    1 -> {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                            if (showPrefix) {
+                                                Text(
+                                                    text = prefixChar,
+                                                    color = Theme.colors.text,
+                                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                    fontFamily = appFontFamily
+                                                )
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (searchQuery.text.isEmpty() && !isFocused) {
+                                                    Text(
+                                                        text = "_",
+                                                        color = Theme.colors.text,
+                                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                        fontFamily = appFontFamily,
+                                                        textAlign = textAlign
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        }
+                                    }
+                                    2 -> {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (searchQuery.text.isEmpty() && !isFocused) {
+                                                    Text(
+                                                        text = "_",
+                                                        color = Theme.colors.text,
+                                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                        fontFamily = appFontFamily,
+                                                        textAlign = textAlign,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                                                    innerTextField()
+                                                }
+                                            }
+                                            if (showPrefix) {
+                                                Text(
+                                                    text = prefixChar,
+                                                    color = Theme.colors.text,
+                                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                    fontFamily = appFontFamily
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (showPrefix) {
+                                                Text(
+                                                    text = prefixChar,
+                                                    color = Theme.colors.text,
+                                                    fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                    fontFamily = appFontFamily
+                                                )
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                if (searchQuery.text.isEmpty() && !isFocused) {
+                                                    Text(
+                                                        text = "_",
+                                                        color = Theme.colors.text,
+                                                        fontSize = uiState.appDrawerSize.sp.scaled(screenScale),
+                                                        fontFamily = appFontFamily
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Search
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onSearch = { onSearchAction?.invoke() }
+                            )
+                        )
+                    }
+                }
+
+                if (alignmentPref != 2) {
+                    actionButtons()
+                }
+            }
         }
-        } // else (not azMode)
     }
 }
 /**
@@ -741,6 +996,7 @@ fun AppItem(
     isDpadGrabbed: Boolean = false,
     onDragHandleTap: (() -> Unit)? = null,
     isLastItem: Boolean = false,
+    isSearchContext: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val screenScale = rememberScreenScale()
@@ -805,7 +1061,9 @@ fun AppItem(
 
     val isContactOrWebSearch = remember(app.activityPackage) {
         app.activityPackage.startsWith(Constants.INTERNAL_CONTACT_PREFIX) ||
-            app.activityPackage == Constants.INTERNAL_WEB_SEARCH
+            app.activityPackage == Constants.INTERNAL_WEB_SEARCH ||
+            app.activityPackage.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX) ||
+            app.activityPackage.startsWith(Constants.INTERNAL_QUICK_ACTION_PREFIX)
     }
 
     Box(
@@ -817,9 +1075,9 @@ fun AppItem(
             }
             .then(
                 // AZ filter padding
-                if (uiState.appDrawerAzFilter && !isSelectionMode) {
-                    if (uiState.appDrawerAlignment == 2) Modifier.padding(start = azSidebarWidth.scaled(rememberScreenScale()))
-                    else Modifier.padding(end = azSidebarWidth.scaled(rememberScreenScale()))
+                if (uiState.appDrawerAzFilter && !isSelectionMode && !isSearchContext) {
+                    if (uiState.appDrawerAlignment == 2) Modifier.padding(start = azSidebarWidth.scaled(screenScale))
+                    else Modifier.padding(end = azSidebarWidth.scaled(screenScale))
                 } else {
                     Modifier
                 }
@@ -1100,7 +1358,26 @@ fun AppItem(
                                 iconTintColor = textColor,
                                 iconInvertColor = if (isSelected && isDpadMode) invertedHighlightTextColor else null,
                                 iconTintContrast = uiState.iconTintContrast,
-                                iconBgColor = bgColor
+                                iconBgColor = bgColor,
+                                iconPackFallbackMode = uiState.iconPackFallbackMode
+                            )
+                        }
+                    } else if (isSearchContext && !isRightAligned && uiState.appDrawerAlignment != 1) {
+                        val searchBadgeIcon = when {
+                            app.activityPackage == Constants.INTERNAL_SETTINGS -> Icons.Rounded.Settings to stringResource(R.string.search_settings)
+                            app.activityPackage.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX) -> Icons.Rounded.Bookmark to stringResource(R.string.search_bookmarks)
+                            app.activityPackage == Constants.INTERNAL_QUICK_ACTION_PREFIX + Constants.QUICK_ACTION_WEATHER -> Icons.Rounded.Cloud to stringResource(R.string.weather_title)
+                            app.activityPackage == Constants.INTERNAL_QUICK_ACTION_PREFIX + Constants.QUICK_ACTION_BOOKMARKS -> Icons.Rounded.Bookmark to stringResource(R.string.bookmarks_title)
+                            else -> null
+                        }
+                        if (searchBadgeIcon != null) {
+                            Icon(
+                                imageVector = searchBadgeIcon.first,
+                                contentDescription = searchBadgeIcon.second,
+                                tint = (if (isSelected && isDpadMode) invertedHighlightTextColor else textColor).copy(alpha = 0.75f),
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .size((uiState.appDrawerSize * 0.78f).coerceIn(16f, 24f).dp.scaled(screenScale))
                             )
                         }
                     }
@@ -1174,7 +1451,26 @@ fun AppItem(
                                 iconTintColor = textColor,
                                 iconInvertColor = if (isSelected && isDpadMode) invertedHighlightTextColor else null,
                                 iconTintContrast = uiState.iconTintContrast,
-                                iconBgColor = bgColor
+                                iconBgColor = bgColor,
+                                iconPackFallbackMode = uiState.iconPackFallbackMode
+                            )
+                        }
+                    } else if (isSearchContext && isRightAligned) {
+                        val searchBadgeIcon = when {
+                            app.activityPackage == Constants.INTERNAL_SETTINGS -> Icons.Rounded.Settings to stringResource(R.string.search_settings)
+                            app.activityPackage.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX) -> Icons.Rounded.Bookmark to stringResource(R.string.search_bookmarks)
+                            app.activityPackage == Constants.INTERNAL_QUICK_ACTION_PREFIX + Constants.QUICK_ACTION_WEATHER -> Icons.Rounded.Cloud to stringResource(R.string.weather_title)
+                            app.activityPackage == Constants.INTERNAL_QUICK_ACTION_PREFIX + Constants.QUICK_ACTION_BOOKMARKS -> Icons.Rounded.Bookmark to stringResource(R.string.bookmarks_title)
+                            else -> null
+                        }
+                        if (searchBadgeIcon != null) {
+                            Icon(
+                                imageVector = searchBadgeIcon.first,
+                                contentDescription = searchBadgeIcon.second,
+                                tint = (if (isSelected && isDpadMode) invertedHighlightTextColor else textColor).copy(alpha = 0.75f),
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .size((uiState.appDrawerSize * 0.78f).coerceIn(16f, 24f).dp.scaled(screenScale))
                             )
                         }
                     }
@@ -1268,7 +1564,8 @@ internal fun DrawerAppIconContent(
     iconTintColor: Color = labelColor,
     iconInvertColor: Color? = null,
     iconTintContrast: Int = 10,
-    iconBgColor: Color = Color.Transparent
+    iconBgColor: Color = Color.Transparent,
+    iconPackFallbackMode: Int = IconUtility.iconPackFallbackMode
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1313,10 +1610,12 @@ internal fun DrawerAppIconContent(
         }
     } else {
         val tintArgb = remember(iconTintColor, iconSourceMode, isContactWithPhoto) {
-            if (IconShapeUtility.isTintedMode(iconSourceMode) && !isContactWithPhoto) iconTintColor.toArgb() else 0
+            if ((IconShapeUtility.isTintedMode(iconSourceMode) || iconSourceMode == 3) && !isContactWithPhoto) {
+                iconTintColor.toArgb()
+            } else 0
         }
         val bgArgb = remember(iconBgColor, iconSourceMode) {
-            if (iconSourceMode == 6) iconBgColor.toArgb() else 0
+            if (iconSourceMode == 6 || iconSourceMode == 3) iconBgColor.toArgb() else 0
         }
         val contactCacheKey = if (isContactWithPhoto) "contact_photo:$packageName:$sizePx" else null
         val imageBitmap = rememberAppIconBitmap(
@@ -1324,6 +1623,7 @@ internal fun DrawerAppIconContent(
             activityClass, user, shortcutId, tintArgb, iconShapeId,
             iconTintContrast = iconTintContrast,
             bgArgb = bgArgb,
+            iconPackFallbackMode = iconPackFallbackMode,
             customCacheKey = contactCacheKey,
             customLoader = if (isContactWithPhoto) {
                 {

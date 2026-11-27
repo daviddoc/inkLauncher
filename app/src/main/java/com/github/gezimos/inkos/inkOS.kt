@@ -20,6 +20,9 @@ class inkOS : Application() {
 
         setCustomFont(applicationContext)
 
+        // Schedule or cancel periodic silent Weather & Bookmarks sync
+        com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.scheduleOrCancel(applicationContext, prefs)
+
         // Log app launch
         CrashHandler.logUserAction("App Launched")
     }
@@ -42,13 +45,13 @@ class inkOS : Application() {
 object TypefaceUtil {
 
     fun setDefaultFont(staticTypefaceFieldName: String, fontAssetName: Typeface) {
-        Log.e("setDefaultFont", "$staticTypefaceFieldName | $fontAssetName")
+        Log.d("setDefaultFont", "$staticTypefaceFieldName | $fontAssetName")
         try {
             val staticField = Typeface::class.java.getDeclaredField(staticTypefaceFieldName)
             staticField.isAccessible = true
             staticField.set(null, fontAssetName)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("setDefaultFont", "Could not override $staticTypefaceFieldName", e)
         }
     }
 }

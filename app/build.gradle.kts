@@ -4,7 +4,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("kotlin-android")
+    alias(libs.plugins.secrets)
 }
 
 android {
@@ -12,7 +12,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.inkos"
+        applicationId = "com.aistudio.inkosplus.xkmpqz"
         minSdk = 26
         targetSdk = 36
         versionCode = 101013
@@ -27,6 +27,12 @@ android {
     }
 
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             val keystorePath = System.getenv("KEYSTORE_FILE")
             if (keystorePath != null) {
@@ -34,6 +40,11 @@ android {
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                storeFile = file("${rootDir}/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
             }
         }
     }
@@ -43,12 +54,12 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = true
-            applicationIdSuffix = ".debug"
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            resValue("string", "app_name", "inkOS Debug")
+            resValue("string", "app_name", "InkLauncher")
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
 
         getByName("release") {
@@ -59,32 +70,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            resValue("string", "app_name", "inkOS")
-            val releaseSigning = signingConfigs.findByName("release")
-            if (releaseSigning?.storeFile != null) {
-                signingConfig = releaseSigning
-            }
-        }
-    }
-
-    applicationVariants.all {
-        if (buildType.name == "release") {
-            outputs.all {
-                val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-                if (output?.outputFileName?.endsWith(".apk") == true) {
-                    output.outputFileName =
-                        "${defaultConfig.applicationId}_v${defaultConfig.versionName}-Signed.apk"
-                }
-            }
-        }
-        if (buildType.name == "debug") {
-            outputs.all {
-                val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
-                if (output?.outputFileName?.endsWith(".apk") == true) {
-                    output.outputFileName =
-                        "${defaultConfig.applicationId}_v${defaultConfig.versionName}-Debug.apk"
-                }
-            }
+            resValue("string", "app_name", "InkLauncher")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -107,6 +94,12 @@ android {
         abortOnError = false
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
     packaging {
         // Keep debug symbols for specific native libraries
         // found in /app/build/intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib
@@ -114,6 +107,11 @@ android {
             keepDebugSymbols.add("libandroidx.graphics.path.so") // Ensure debug symbols are kept
         }
     }
+}
+
+secrets {
+    propertiesFileName = ".env"
+    defaultPropertiesFileName = ".env.example"
 }
 
 dependencies {
@@ -126,6 +124,7 @@ dependencies {
 
     // Android Lifecycle
     implementation(libs.lifecycle.viewmodel.ktx)
+    implementation(libs.lifecycle.runtime.compose)
 
     // Navigation
     implementation(libs.navigation.fragment.ktx)
@@ -160,6 +159,9 @@ dependencies {
 
     // Biometric support
     implementation(libs.biometric)
+
+    // Local JVM Testing
+    testImplementation(libs.junit)
 
     // AndroidX Test - Espresso
     androidTestImplementation(libs.espresso.core)

@@ -120,6 +120,8 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             prefs.clear()
                             prefs.loadFromString(string)
+                            com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.scheduleOrCancel(applicationContext, prefs)
+                            com.github.gezimos.inkos.helper.sync.BackgroundSyncScheduler.triggerImmediateSync(applicationContext, prefs)
                         }
                     }
                     startActivity(Intent.makeRestartActivityTask(this.intent?.component))
@@ -365,6 +367,14 @@ class MainActivity : AppCompatActivity() {
             }
             Constants.ACTION_OPEN_SETTINGS -> {
                 try { navController.navigate(R.id.settingsFragment) } catch (_: Exception) {}
+                return
+            }
+            Constants.ACTION_OPEN_BOOKMARKS -> {
+                try { navController.navigate(R.id.bookmarksFragment) } catch (_: Exception) {}
+                return
+            }
+            Constants.ACTION_OPEN_WEATHER -> {
+                try { navController.navigate(R.id.weatherFragment) } catch (_: Exception) {}
                 return
             }
         }

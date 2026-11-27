@@ -44,6 +44,7 @@ object IconUtility {
     private val tintFilterCache = java.util.concurrent.ConcurrentHashMap<Int, ColorMatrixColorFilter>()
 
     @Volatile var tintContrast: Float = 1.0f
+    @Volatile var iconPackFallbackMode: Int = Constants.IconPackFallbackMode.AUTO
 
     fun clearCache() {
         bitmapCache.evictAll()
@@ -88,18 +89,22 @@ object IconUtility {
     ): String {
         val isSynth = isSyntheticPackage(packageName) &&
             (shortcutId == null || isInkOSInternalShortcut(shortcutId))
-        val shapeSuffix = if ((iconSourceMode == 5 || iconSourceMode == 6) && iconShapeId >= 0) ":s$iconShapeId" else ""
-        val contrastSuffix = if (iconSourceMode == 4) ":c${(tintContrast * 10f).toInt()}" else ""
-        val bgSuffix = if (iconSourceMode == 6) ":b$bgArgb" else ""
+        val effectiveFallback = iconPackFallbackMode
+        val shapeSuffix = if ((iconSourceMode == 5 || iconSourceMode == 6 || iconSourceMode == 3) && iconShapeId >= 0) ":s$iconShapeId" else ""
+        val contrastSuffix = if (iconSourceMode == 4 || (iconSourceMode == 3 && effectiveFallback == Constants.IconPackFallbackMode.MONOCHROME)) ":c${(tintContrast * 10f).toInt()}" else ""
+        val bgSuffix = if (iconSourceMode == 6 || iconSourceMode == 3) ":b$bgArgb" else ""
+        val fallbackSuffix = if (iconSourceMode == 3) ":fb$effectiveFallback:t$tintArgb" else ""
         return if (shortcutId != null && !isSynth) {
             when (iconSourceMode) {
                 4 -> "shortcut:mono:$tintArgb:$packageName:$shortcutId:$selectedIconPackPackage:$sizePx$contrastSuffix"
                 5 -> "shortcut:minimal:$tintArgb:$packageName:$shortcutId:$selectedIconPackPackage:$sizePx$shapeSuffix"
                 6 -> "shortcut:filled:$tintArgb:$packageName:$shortcutId:$selectedIconPackPackage:$sizePx$shapeSuffix$bgSuffix"
+                3 -> "shortcut:pack:$packageName:$shortcutId:$selectedIconPackPackage:$sizePx$fallbackSuffix$shapeSuffix$contrastSuffix$bgSuffix"
                 else -> "shortcut:$packageName:$shortcutId:$iconSourceMode:$selectedIconPackPackage:$sizePx"
             }
         } else {
-            buildCacheKey(packageName, iconSourceMode, sizePx, isSynth, selectedIconPackPackage, activityClass, userHandle, tintArgb) + shapeSuffix + contrastSuffix + bgSuffix
+            buildCacheKey(packageName, iconSourceMode, sizePx, isSynth, selectedIconPackPackage, activityClass, userHandle, tintArgb) +
+                fallbackSuffix + shapeSuffix + contrastSuffix + bgSuffix
         }
     }
 
@@ -163,7 +168,7 @@ object IconUtility {
                             }
                             IconPackUtility.getIconFromPack(context, selectedIconPackPackage, packageName, cls)
                                 ?.let { drawableToBitmap(it, sizePx) }
-                                ?: getSyntheticIconBitmap(context, packageName, sizePx)
+                                ?: renderSyntheticPackFallback(context, packageName, sizePx, tintArgb, bgArgb, iconShapeId, selectedIconPackPackage)
                         } else getSyntheticIconBitmap(context, packageName, sizePx)
                         raw
                     }
@@ -197,8 +202,10 @@ object IconUtility {
                             }
                             IconPackUtility.getIconFromPack(context, selectedIconPackPackage, packageName, cls)
                                 ?.let { drawableToBitmap(it, sizePx) }
-                                ?: getShortcutIconBitmap(context, packageName, shortcutId!!, userHandle, sizePx)
-                                ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+                                ?: renderShortcutPackFallback(
+                                    context, packageName, shortcutId!!, userHandle, sizePx,
+                                    activityClass, tintArgb, bgArgb, iconShapeId, selectedIconPackPackage
+                                )
                         } else {
                             getShortcutIconBitmap(context, packageName, shortcutId!!, userHandle, sizePx)
                                 ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
@@ -220,7 +227,10 @@ object IconUtility {
                         }
                         IconPackUtility.getIconFromPack(context, selectedIconPackPackage, packageName, cls)
                             ?.let { drawableToBitmap(it, sizePx) }
-                            ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+                            ?: renderAppPackFallback(
+                                context, packageName, sizePx, activityClass, userHandle,
+                                tintArgb, bgArgb, iconShapeId, selectedIconPackPackage
+                            )
                     }
                     else -> null
                 }
@@ -229,6 +239,164 @@ object IconUtility {
 
         if (bitmap != null) cacheBitmapIfAbsent(cacheKey, bitmap)
         return cacheKey to bitmap
+    }
+
+    private fun resolveFallbackTint(tintArgb: Int, bgArgb: Int): Int {
+        if (tintArgb != 0) return tintArgb
+        if (bgArgb != 0) {
+            val lum = 0.2126f * Color.red(bgArgb) + 0.7152f * Color.green(bgArgb) + 0.0722f * Color.blue(bgArgb)
+            return if (lum < 128f) Color.WHITE else Color.BLACK
+        }
+        return Color.BLACK
+    }
+
+    private fun resolveFallbackBg(bgArgb: Int, tintArgb: Int): Int {
+        if (bgArgb != 0) return bgArgb
+        if (tintArgb != 0) {
+            val lum = 0.2126f * Color.red(tintArgb) + 0.7152f * Color.green(tintArgb) + 0.0722f * Color.blue(tintArgb)
+            return if (lum < 128f) Color.WHITE else Color.BLACK
+        }
+        return Color.WHITE
+    }
+
+    private fun renderAppPackFallback(
+        context: Context,
+        packageName: String,
+        sizePx: Int,
+        activityClass: String,
+        userHandle: UserHandle?,
+        tintArgb: Int,
+        bgArgb: Int,
+        iconShapeId: Int,
+        selectedIconPackPackage: String
+    ): Bitmap? {
+        val effTint = resolveFallbackTint(tintArgb, bgArgb)
+        val effBg = resolveFallbackBg(bgArgb, effTint)
+        return when (iconPackFallbackMode) {
+            Constants.IconPackFallbackMode.AUTO -> {
+                if (IconPackUtility.hasIconPackMask(context, selectedIconPackPackage)) {
+                    val full = getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+                    if (full != null) {
+                        IconPackUtility.applyIconPackMask(context, selectedIconPackPackage, full, sizePx, packageName)
+                            ?.let { return it }
+                    }
+                }
+                getMinimalAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle, iconShapeId)
+                    ?: getMonochromeAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle)
+                    ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+            }
+            Constants.IconPackFallbackMode.MINIMAL ->
+                getMinimalAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle, iconShapeId)
+                    ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+            Constants.IconPackFallbackMode.MONOCHROME ->
+                getMonochromeAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle)
+                    ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+            Constants.IconPackFallbackMode.FILLED ->
+                getFilledAppIconBitmap(context, packageName, sizePx, effTint, effBg, activityClass, userHandle, iconShapeId)
+                    ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+            else ->
+                getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+        }
+    }
+
+    private fun renderShortcutPackFallback(
+        context: Context,
+        packageName: String,
+        shortcutId: String,
+        userHandle: UserHandle?,
+        sizePx: Int,
+        activityClass: String,
+        tintArgb: Int,
+        bgArgb: Int,
+        iconShapeId: Int,
+        selectedIconPackPackage: String
+    ): Bitmap? {
+        val effTint = resolveFallbackTint(tintArgb, bgArgb)
+        val effBg = resolveFallbackBg(bgArgb, effTint)
+        val rawShortcut = getShortcutIconBitmap(context, packageName, shortcutId, userHandle, sizePx)
+            ?: getFullAppIconBitmap(context, packageName, sizePx, activityClass, userHandle)
+        return when (iconPackFallbackMode) {
+            Constants.IconPackFallbackMode.AUTO -> {
+                if (rawShortcut != null && IconPackUtility.hasIconPackMask(context, selectedIconPackPackage)) {
+                    IconPackUtility.applyIconPackMask(context, selectedIconPackPackage, rawShortcut, sizePx, "$packageName:$shortcutId")
+                        ?.let { return it }
+                }
+                rawShortcut?.let { bakeMatrixTint(it, effTint, sizePx) }
+                    ?: getMinimalAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle, iconShapeId)
+            }
+            Constants.IconPackFallbackMode.MINIMAL ->
+                getMinimalAppIconBitmap(context, packageName, sizePx, effTint, activityClass, userHandle, iconShapeId)
+                    ?: rawShortcut?.let { bakeMatrixTint(it, effTint, sizePx) }
+            Constants.IconPackFallbackMode.MONOCHROME ->
+                rawShortcut?.let { bakeMatrixTint(it, effTint, sizePx) }
+            Constants.IconPackFallbackMode.FILLED ->
+                getFilledAppIconBitmap(context, packageName, sizePx, effTint, effBg, activityClass, userHandle, iconShapeId)
+                    ?: rawShortcut?.let { invertToFilledTile(bakeMatrixTint(it, effTint, sizePx), sizePx, effTint, effBg, iconShapeId) }
+            else -> rawShortcut
+        }
+    }
+
+    private fun renderSyntheticPackFallback(
+        context: Context,
+        packageName: String,
+        sizePx: Int,
+        tintArgb: Int,
+        bgArgb: Int,
+        iconShapeId: Int,
+        selectedIconPackPackage: String
+    ): Bitmap? {
+        val effTint = resolveFallbackTint(tintArgb, bgArgb)
+        val effBg = resolveFallbackBg(bgArgb, effTint)
+        val res = getSyntheticDrawableRes(packageName)
+        return when (iconPackFallbackMode) {
+            Constants.IconPackFallbackMode.AUTO -> {
+                if (IconPackUtility.hasIconPackMask(context, selectedIconPackPackage)) {
+                    val raw = getSyntheticIconBitmap(context, packageName, sizePx)
+                    if (raw != null) {
+                        IconPackUtility.applyIconPackMask(context, selectedIconPackPackage, raw, sizePx, packageName)
+                            ?.let { return it }
+                    }
+                }
+                if (res != null) {
+                    ContextCompat.getDrawable(context, res)?.let { renderMinimalSilhouette(it, sizePx, effTint) }
+                } else {
+                    getMinimalAppIconBitmap(context, context.packageName, sizePx, effTint)
+                }
+            }
+            Constants.IconPackFallbackMode.MINIMAL -> {
+                if (res != null) {
+                    ContextCompat.getDrawable(context, res)?.let { renderMinimalSilhouette(it, sizePx, effTint) }
+                } else {
+                    getMinimalAppIconBitmap(context, context.packageName, sizePx, effTint)
+                }
+            }
+            Constants.IconPackFallbackMode.MONOCHROME -> {
+                if (res != null) {
+                    ContextCompat.getDrawable(context, res)?.let { d ->
+                        val mut = d.mutate()
+                        mut.setTint(effTint)
+                        mut.setTintMode(PorterDuff.Mode.SRC_IN)
+                        val size = sizePx.coerceAtLeast(1)
+                        val padding = (size * 0.2f).toInt()
+                        val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                        mut.setBounds(padding, padding, size - padding, size - padding)
+                        mut.draw(Canvas(bmp))
+                        bmp
+                    }
+                } else {
+                    getMonochromeAppIconBitmap(context, context.packageName, sizePx, effTint)
+                }
+            }
+            Constants.IconPackFallbackMode.FILLED -> {
+                val sil = if (res != null) {
+                    ContextCompat.getDrawable(context, res)?.let { renderMinimalSilhouette(it, sizePx, effTint) }
+                } else {
+                    getMinimalAppIconBitmap(context, context.packageName, sizePx, effTint)
+                }
+                sil?.let { invertToFilledTile(it, sizePx, effTint, effBg, iconShapeId) }
+            }
+            else -> getSyntheticIconBitmap(context, packageName, sizePx)
+        }
     }
 
     fun buildCacheKey(
@@ -250,7 +418,13 @@ object IconUtility {
             }
         } else {
             when (iconSourceMode) {
-                3 -> "pack:$iconPackPackage:$packageName:$sizePx"
+                3 -> if (activityClass.isNotEmpty() && userHandle != null) {
+                    "pack:$iconPackPackage:$packageName:${userHandle}:$activityClass:$sizePx"
+                } else if (activityClass.isNotEmpty()) {
+                    "pack:$iconPackPackage:$packageName:$activityClass:$sizePx"
+                } else {
+                    "pack:$iconPackPackage:$packageName:$sizePx"
+                }
                 4 -> if (activityClass.isNotEmpty() && userHandle != null) {
                     "mono:$tintArgb:$packageName:${userHandle}:$activityClass:$sizePx"
                 } else {
@@ -277,7 +451,9 @@ object IconUtility {
     }
 
     fun isSyntheticPackage(packageName: String): Boolean {
-        return packageName.startsWith("com.inkos.") || packageName.startsWith("app.inkos")
+        return packageName.startsWith("com.inkos.") ||
+            packageName.startsWith("app.inkos") ||
+            packageName == com.github.gezimos.inkos.BuildConfig.APPLICATION_ID
     }
 
     fun isInkOSInternalShortcut(shortcutId: String): Boolean {
@@ -359,10 +535,13 @@ object IconUtility {
     private fun getSyntheticDrawableRes(packageName: String): Int? {
         return when {
             packageName.startsWith(Constants.INTERNAL_CONTACT_PREFIX) -> R.drawable.ic_contacts
+            packageName.startsWith(Constants.INTERNAL_BOOKMARK_PREFIX) -> R.drawable.ic_web
+            packageName.startsWith(Constants.INTERNAL_QUICK_ACTION_PREFIX) -> R.drawable.ic_web
             packageName == Constants.INTERNAL_MUSIC -> R.drawable.ic_music
             packageName == Constants.INTERNAL_FILES -> R.drawable.ic_files
             packageName == Constants.INTERNAL_WEB_SEARCH -> R.drawable.ic_web
             packageName == Constants.INTERNAL_SETTINGS -> R.drawable.ic_settings
+            packageName == Constants.INTERNAL_CALCULATOR -> R.drawable.ic_calculator
             else -> null
         }
     }

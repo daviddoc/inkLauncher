@@ -41,6 +41,9 @@ class AppWidgetHelper private constructor(private val context: Context) {
     private val _widgetView = MutableStateFlow<AppWidgetHostView?>(null)
     val widgetViewState: StateFlow<AppWidgetHostView?> = _widgetView
 
+    private val _widgetViews = MutableStateFlow<Map<Int, AppWidgetHostView>>(emptyMap())
+    val widgetViewsState: StateFlow<Map<Int, AppWidgetHostView>> = _widgetViews
+
     private var isListening = false
     fun startListening() {
         if (!isListening) {
@@ -51,8 +54,8 @@ class AppWidgetHelper private constructor(private val context: Context) {
                 Log.e(TAG, "Failed to start AppWidgetHost listening", e)
             }
         }
-        // Restore previously bound widget if available
-        restoreWidget()
+        // Restore previously bound widgets if available
+        restoreAllWidgets()
     }
     fun stopListening() {
         if (isListening) {
@@ -113,18 +116,44 @@ class AppWidgetHelper private constructor(private val context: Context) {
             null
         }
     }
+    fun registerWidget(widgetId: Int): AppWidgetHostView? {
+        if (widgetId == -1) return null
+        val view = createWidgetView(widgetId)
+        if (view != null) {
+            val updated = _widgetViews.value.toMutableMap()
+            updated[widgetId] = view
+            _widgetViews.value = updated
+        }
+        return view
+    }
+    fun getOrCreateWidgetView(widgetId: Int): AppWidgetHostView? {
+        if (widgetId == -1) return null
+        _widgetViews.value[widgetId]?.let { return it }
+        return registerWidget(widgetId)
+    }
     fun onWidgetPicked(widgetId: Int) {
         prefs.androidWidgetId = widgetId
-        val view = createWidgetView(widgetId)
+        val view = registerWidget(widgetId)
         _widgetView.value = view
+    }
+    fun removeWidgetById(widgetId: Int) {
+        if (widgetId == -1) return
+        deallocateWidgetId(widgetId)
+        val updated = _widgetViews.value.toMutableMap()
+        updated.remove(widgetId)
+        _widgetViews.value = updated
+        if (prefs.androidWidgetId == widgetId) {
+            prefs.androidWidgetId = -1
+            _widgetView.value = null
+        }
     }
     fun removeWidget() {
         val currentId = prefs.androidWidgetId
         if (currentId != -1) {
-            deallocateWidgetId(currentId)
-            prefs.androidWidgetId = -1
+            removeWidgetById(currentId)
+        } else {
+            _widgetView.value = null
         }
-        _widgetView.value = null
     }
     fun getConfigureIntent(widgetId: Int): Intent? {
         val info = getWidgetInfo(widgetId) ?: return null
@@ -134,24 +163,36 @@ class AppWidgetHelper private constructor(private val context: Context) {
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         }
     }
-    private fun restoreWidget() {
-        val widgetId = prefs.androidWidgetId
-        if (widgetId != -1 && prefs.showAndroidWidget) {
-            val view = createWidgetView(widgetId)
-            if (view != null) {
-                _widgetView.value = view
-            } else {
-                // Widget no longer valid — clean up
-                Log.w(TAG, "Stored widget ID $widgetId is no longer valid, clearing")
-                prefs.androidWidgetId = -1
-                _widgetView.value = null
-            }
+    fun restoreAllWidgets(explicitIds: Collection<Int>? = null) {
+        val ids = LinkedHashSet<Int>()
+        if (explicitIds != null) {
+            ids.addAll(explicitIds.filter { it != -1 })
         } else {
-            _widgetView.value = null
+            prefs.homeWidgets
+                .filter { it.kind == com.github.gezimos.inkos.data.HomeWidgetKind.ANDROID_WIDGET && it.androidWidgetId != -1 }
+                .forEach { ids.add(it.androidWidgetId) }
+            if (prefs.androidWidgetId != -1) {
+                ids.add(prefs.androidWidgetId)
+            }
+        }
+        val restored = mutableMapOf<Int, AppWidgetHostView>()
+        for (id in ids) {
+            val view = createWidgetView(id)
+            if (view != null) {
+                restored[id] = view
+            } else {
+                Log.w(TAG, "Stored widget ID $id is no longer valid")
+            }
+        }
+        _widgetViews.value = restored
+        val legacyId = prefs.androidWidgetId
+        _widgetView.value = if (legacyId != -1 && prefs.showAndroidWidget) {
+            restored[legacyId]
+        } else {
+            null
         }
     }
-    fun getCurrentWidgetLabel(): String? {
-        val widgetId = prefs.androidWidgetId
+    fun getWidgetLabel(widgetId: Int): String? {
         if (widgetId == -1) return null
         val info = getWidgetInfo(widgetId) ?: return null
         return try {
@@ -159,6 +200,9 @@ class AppWidgetHelper private constructor(private val context: Context) {
         } catch (_: Exception) {
             info.provider.shortClassName
         }
+    }
+    fun getCurrentWidgetLabel(): String? {
+        return getWidgetLabel(prefs.androidWidgetId)
     }
     fun getInstalledWidgets(): List<Pair<String, AppWidgetProviderInfo>> {
         return try {
@@ -280,6 +324,41 @@ class AppWidgetHelper private constructor(private val context: Context) {
 
         // All good — create view and persist
         onWidgetPicked(widgetId)
+        onSuccess(widgetId)
+    }
+
+    /**
+     * Allocates and binds a new Android AppWidget without removing existing widgets.
+     * Used by the multi-widget Home Widgets manager.
+     */
+    fun bindNewWidget(
+        providerInfo: AppWidgetProviderInfo,
+        onSuccess: (widgetId: Int) -> Unit,
+        onNeedsPermission: (widgetId: Int, intent: Intent) -> Unit,
+        onNeedsConfigure: (widgetId: Int, configIntent: Intent) -> Unit
+    ) {
+        val widgetId = allocateWidgetId()
+        val bound = bindWidget(widgetId, providerInfo)
+        if (!bound) {
+            val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, providerInfo.provider)
+            }
+            onNeedsPermission(widgetId, bindIntent)
+            return
+        }
+
+        val configureActivity = providerInfo.configure
+        if (configureActivity != null) {
+            val configIntent = Intent().apply {
+                component = configureActivity
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            }
+            onNeedsConfigure(widgetId, configIntent)
+            return
+        }
+
+        registerWidget(widgetId)
         onSuccess(widgetId)
     }
 }

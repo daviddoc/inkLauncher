@@ -21,6 +21,8 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.activity.result.ActivityResultLauncher
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.github.gezimos.common.openAccessibilitySettings
 import com.github.gezimos.common.showLongToast
 import com.github.gezimos.inkos.R
@@ -319,15 +321,20 @@ fun openAppInfo(context: Context, userHandle: UserHandle, packageName: String) {
 
 
 fun isTablet(context: Context): Boolean {
-    val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    val metrics = DisplayMetrics()
-    @Suppress("DEPRECATION")
-    windowManager.defaultDisplay.getMetrics(metrics)
-    val widthInches = metrics.widthPixels / metrics.xdpi
-    val heightInches = metrics.heightPixels / metrics.ydpi
-    val diagonalInches = sqrt(widthInches.toDouble().pow(2.0) + heightInches.toDouble().pow(2.0))
-    if (diagonalInches >= 7.0) return true
-    return false
+    if (context.resources.configuration.smallestScreenWidthDp >= 600) return true
+    return try {
+        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getMetrics(metrics)
+        if (metrics.xdpi <= 0f || metrics.ydpi <= 0f) return false
+        val widthInches = metrics.widthPixels / metrics.xdpi
+        val heightInches = metrics.heightPixels / metrics.ydpi
+        val diagonalInches = sqrt(widthInches.toDouble().pow(2.0) + heightInches.toDouble().pow(2.0))
+        diagonalInches >= 6.8
+    } catch (_: Exception) {
+        false
+    }
 }
 
 fun initActionService(context: Context): ActionService? {
@@ -348,21 +355,21 @@ fun initActionService(context: Context): ActionService? {
 
 fun showStatusBar(activity: Activity) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.show(WindowInsets.Type.statusBars())
+        val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        controller.show(WindowInsetsCompat.Type.statusBars())
 
-        val windowInsetsController =
-            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         val prefs = Prefs(activity)
         val isDarkTheme = when (prefs.appTheme) {
             Constants.Theme.Dark -> true
             Constants.Theme.Light -> false
             Constants.Theme.System -> isSystemInDarkMode(activity)
         }
-        windowInsetsController.isAppearanceLightStatusBars = !isDarkTheme
+        controller.isAppearanceLightStatusBars = !isDarkTheme
     } else {
-        @Suppress("DEPRECATION", "InlinedApi")
+        @Suppress("DEPRECATION")
         activity.window.decorView.apply {
-            systemUiVisibility =
+            systemUiVisibility = (systemUiVisibility and View.SYSTEM_UI_FLAG_FULLSCREEN.inv() and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         }
     }
@@ -371,38 +378,56 @@ fun showStatusBar(activity: Activity) {
 fun hideStatusBar(activity: Activity) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         try {
-            activity.window.insetsController?.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            // Use BEHAVIOR_DEFAULT instead of BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE so Android
+            // never enters sticky immersive mode ("Swipe up again to exit" on home gesture).
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.hide(WindowInsetsCompat.Type.statusBars())
         } catch (_: Exception) {}
-        activity.window.insetsController?.hide(WindowInsets.Type.statusBars())
     } else {
         @Suppress("DEPRECATION")
         activity.window.decorView.apply {
-            systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                    View.SYSTEM_UI_FLAG_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            systemUiVisibility = (systemUiVisibility and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         }
+    }
+}
+
+fun isGestureNavigationEnabled(context: Context): Boolean {
+    return try {
+        val navMode = Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0)
+        val miuiFsg = Settings.Global.getInt(context.contentResolver, "force_fsg_nav_bar", 0)
+        navMode == 2 || miuiFsg == 1
+    } catch (_: Exception) {
+        false
     }
 }
 
 fun showNavigationBar(activity: Activity) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        activity.window.insetsController?.show(WindowInsets.Type.navigationBars())
+        val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        controller.show(WindowInsetsCompat.Type.navigationBars())
 
-        val windowInsetsController =
-            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         val prefs = Prefs(activity)
         val isDarkTheme = when (prefs.appTheme) {
             Constants.Theme.Dark -> true
             Constants.Theme.Light -> false
             Constants.Theme.System -> isSystemInDarkMode(activity)
         }
-        windowInsetsController.isAppearanceLightNavigationBars = !isDarkTheme
+        controller.isAppearanceLightNavigationBars = !isDarkTheme
+        try {
+            val rawBg = try { resolveThemeColors(activity).second } catch (_: Exception) { prefs.backgroundColor }
+            val opaqueBg = if ((rawBg ushr 24) == 0) rawBg or (0xFF shl 24) else rawBg
+            @Suppress("DEPRECATION")
+            activity.window.navigationBarColor = opaqueBg
+        } catch (_: Exception) {}
     } else {
-        @Suppress("DEPRECATION", "InlinedApi")
+        @Suppress("DEPRECATION")
         activity.window.decorView.apply {
-            systemUiVisibility =
+            systemUiVisibility = (systemUiVisibility and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION.inv() and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
         }
     }
@@ -411,18 +436,29 @@ fun showNavigationBar(activity: Activity) {
 fun hideNavigationBar(activity: Activity) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         try {
-            activity.window.insetsController?.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            if (isGestureNavigationEnabled(activity)) {
+                // On gesture navigation, hiding navigationBars() makes Android/HyperOS enter
+                // fullscreen gesture-guard mode ("Swipe up again to exit"). Keep navigationBars
+                // shown transparently edge-to-edge instead.
+                controller.show(WindowInsetsCompat.Type.navigationBars())
+                @Suppress("DEPRECATION")
+                activity.window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    activity.window.isNavigationBarContrastEnforced = false
+                }
+            } else {
+                controller.hide(WindowInsetsCompat.Type.navigationBars())
+            }
         } catch (_: Exception) {}
-        activity.window.insetsController?.hide(WindowInsets.Type.navigationBars())
     } else {
         @Suppress("DEPRECATION")
         activity.window.decorView.apply {
-            systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            systemUiVisibility = (systemUiVisibility and View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY.inv()) or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         }
     }
 }

@@ -34,6 +34,7 @@
     <string name="right">Right</string>
     <string name="top">Top</string>
     <string name="bottom">Bottom</string>
+    <string name="on">On</string>
     <string name="off">Off</string>
     <string name="dark">Dark</string>
     <string name="light">Light</string>
@@ -241,13 +242,37 @@
 
     <!-- Search -->
     <string name="search_everything">Search everything</string>
+    <string name="search_apps">Search apps</string>
     <string name="search_contacts">Search contacts</string>
+    <string name="search_calculator">Calculator</string>
     <string name="search_web">Search web</string>
-    <string name="search_settings">Search settings</string>
+    <string name="search_web_engines">Web search engines</string>
+    <string name="search_settings">Search system settings</string>
     <string name="search_music">Search music</string>
     <string name="search_files">Search files</string>
     <string name="search_folders">Search Folders</string>
     <string name="search_folders_add">Add</string>
+    <string name="search_modules_title">Search Modules</string>
+    <string name="search_engines_title">Web Search Engines</string>
+    <string name="search_engine_primary_badge">Primary</string>
+    <string name="search_engine_add">+ Add search engine</string>
+    <string name="search_engine_name_hint">Name (e.g. DuckDuckGo)</string>
+    <string name="search_engine_url_hint" formatted="false">URL (use %s for query)</string>
+    <string name="search_engine_invalid">Enter a valid name and URL</string>
+    <string name="search_engines_active_fmt">%1$d active</string>
+    <string name="search_no_browser">No browser app found</string>
+    <string name="calc_copy_result">Copy result</string>
+    <string name="calc_copy_operation">Copy op &amp; result</string>
+    <string name="calc_copied_fmt">Copied: %1$s</string>
+    <string name="contact_action_whatsapp">WhatsApp message</string>
+    <string name="contact_action_telegram">Telegram message</string>
+    <string name="contact_action_sms">Send SMS</string>
+    <string name="contact_action_call">Direct call</string>
+    <string name="contact_action_edit">Edit contact</string>
+    <string name="contact_permission_prompt">Tap to allow contacts search</string>
+    <string name="cd_search_settings">Search settings</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_set_primary_engine">Set as primary</string>
     <string name="auto_show_keyboard">Auto Show Keyboard</string>
     <string name="auto_launch_result">Auto-launch result</string>
     <string name="contacts_to_show">Contacts to show</string>
@@ -530,7 +555,7 @@
 
     <!-- Quick Menu -->
     <string name="quick_menu">QUICK MENU</string>
-    <string name="inkos_settings">inkOS Settings</string>
+    <string name="inkos_settings">InkLauncher Settings</string>
     <string name="system_settings">System Settings</string>
 
     <!-- Media player -->
@@ -597,7 +622,7 @@
     <string name="onboarding_set_default">SET DEFAULT LAUNCHER</string>
 
     <!-- Accessibility -->
-    <string name="accessibility_service_name">inkOS Actions Service</string>
+    <string name="accessibility_service_name">InkLauncher Actions Service</string>
     <string name="accessibility_service_description">inkOS uses this accessibility service solely to perform system actions you assign to gestures: lock screen, open recent apps, open quick settings, and open the power dialog. This service does not read, collect, store, or share any screen content, personal data, or user information. No data leaves your device.</string>
     <string name="can_not_delete_system_apps">Can\'t Delete System Apps</string>
     <string name="drawer_list_empty_hint">No apps found</string>
@@ -661,10 +686,10 @@
     <string name="bluetooth_permission_required_body">This particular tool is only useful for Mudita Kompakt or other phones that do not have Bluetooth History. Missing permissions: %1$s. Please grant permissions to use Bluetooth features.</string>
 
     <!-- Widgets (Android home/lock screen) -->
-    <string name="quote_widget_label">Quote</string>
+    <string name="quote_widget_label">InkLauncher Quote</string>
     <string name="quote_widget_description">Display quote on home</string>
     <string name="quote_widget_loading">Loading…</string>
-    <string name="notification_widget_label">Notification LS</string>
+    <string name="notification_widget_label">InkLauncher Notification LS</string>
     <string name="notification_widget_description">Shows count for most recent apps</string>
 
     <!-- Settings item descriptions -->
@@ -740,11 +765,14 @@
     <string name="desc_show_search_bar">Show search bar</string>
     <string name="desc_auto_keyboard">Auto-open keyboard</string>
     <string name="desc_auto_open_result">Auto-open single result</string>
+    <string name="desc_search_apps">Include installed apps</string>
     <string name="desc_search_hidden">Search hidden apps too</string>
     <string name="desc_search_contacts">Search contacts too</string>
+    <string name="desc_search_calculator">Evaluate math expressions in search</string>
     <string name="desc_contact_lists">Select contact lists</string>
     <string name="desc_search_web">Include web results</string>
-    <string name="desc_search_settings">Include settings results</string>
+    <string name="desc_search_web_engines">Enable, disable, or add search engines</string>
+    <string name="desc_search_settings">Include system settings results</string>
     <string name="desc_search_music">Include music results</string>
     <string name="desc_search_files">Search files in folders</string>
     <string name="desc_search_folders">Manage folders to search</string>
@@ -755,6 +783,13 @@
     <string name="desc_wallpaper_opacity">Set wallpaper opacity</string>
     <string name="desc_show_icons">Show icons next to names</string>
     <string name="desc_icon_pack">Choose icon pack</string>
+    <string name="icon_pack_fallback">Unthemed icons</string>
+    <string name="desc_icon_pack_fallback">Style for apps missing from the icon pack</string>
+    <string name="icon_pack_fallback_auto">Auto (Pack mask or Minimal)</string>
+    <string name="icon_pack_fallback_minimal">Minimal (silhouette)</string>
+    <string name="icon_pack_fallback_monochrome">Monochrome (tinted)</string>
+    <string name="icon_pack_fallback_filled">Filled</string>
+    <string name="icon_pack_fallback_original">Original icon</string>
     <string name="desc_icon_shape">Shape of icon masks</string>
     <string name="desc_button_corners">Corner style for UI buttons</string>
     <string name="desc_text_islands">Text background shapes</string>
@@ -818,4 +853,253 @@
     <string name="write_settings_permission_title">Modify System Settings</string>
     <string name="write_settings_permission_message">Brightness control requires permission to modify system settings. You will be taken to settings to grant this permission.</string>
 
+    <!-- Multi-Widget Home & Shortcut Space -->
+    <string name="home_widgets_title">Home Widgets</string>
+    <string name="home_widgets_desc">Manage multiple widgets, order &amp; settings</string>
+    <string name="home_widgets_empty">No widgets configured. Add a Shortcut Space, Android widget, or built-in widget below.</string>
+    <string name="home_widgets_active_badge">Active</string>
+    <string name="home_widgets_add_section">Add Widget</string>
+    <string name="home_widgets_add_shortcut_space">Shortcut Space</string>
+    <string name="home_widgets_add_shortcut_space_desc">Custom grid of apps &amp; shortcuts</string>
+    <string name="home_widgets_add_android_widget">Android App Widget</string>
+    <string name="home_widgets_add_android_widget_desc">Widget offered by an installed app</string>
+    <string name="home_widgets_add_system_section">Built-in Widgets</string>
+    <string name="home_widgets_move_up">Move widget up</string>
+    <string name="home_widgets_move_down">Move widget down</string>
+    <string name="home_widgets_configure">Configure widget</string>
+    <string name="home_widgets_delete">Remove widget</string>
+    <string name="home_widget_prev">Previous widget</string>
+    <string name="home_widget_next">Next widget</string>
+    <string name="home_widget_configure_this">Configure This Widget</string>
+    <string name="home_widget_count_summary">%1$d widgets</string>
+    <string name="home_widget_single_summary">1 widget</string>
+    <string name="home_widget_none_summary">None</string>
+
+    <string name="widget_kind_quote">Quote</string>
+    <string name="widget_kind_events">Calendar Events</string>
+    <string name="widget_kind_shortcuts">Quick Shortcuts</string>
+    <string name="widget_kind_total_usage">Daily Usage</string>
+    <string name="widget_kind_page_dots">Page Dots</string>
+    <string name="widget_kind_android_widget">Android Widget</string>
+    <string name="widget_kind_shortcut_space">Shortcut Space</string>
+
+    <string name="shortcut_space_default_title">Space</string>
+    <string name="shortcut_space_empty_hint">Tap to configure this space</string>
+    <string name="shortcut_space_title_label">Space Label</string>
+    <string name="shortcut_space_title_placeholder">Name this space…</string>
+    <string name="shortcut_space_layout_section">Layout &amp; Appearance</string>
+    <string name="shortcut_space_columns">Columns</string>
+    <string name="shortcut_space_show_icons">Show Icons</string>
+    <string name="shortcut_space_show_labels">Show Labels</string>
+    <string name="shortcut_space_font_size">Font Size</string>
+    <string name="shortcut_space_item_spacing">Item Spacing</string>
+    <string name="shortcut_space_icon_size">Icon Size</string>
+    <string name="shortcut_space_icon_pack">Icon Theme</string>
+    <string name="shortcut_space_icon_pack_default">System Default</string>
+    <string name="shortcut_space_items_section">Items</string>
+    <string name="shortcut_space_items_empty">No shortcuts added yet</string>
+    <string name="shortcut_space_add_app">App</string>
+    <string name="shortcut_space_add_app_shortcut">App Shortcut</string>
+    <string name="shortcut_space_add_create_shortcut">App Created</string>
+    <string name="shortcut_space_item_edit_title">Edit Item</string>
+    <string name="shortcut_space_item_label">Label</string>
+    <string name="shortcut_space_item_pick_image">Choose Image</string>
+    <string name="shortcut_space_item_pick_pack_icon">Choose from Icon Theme</string>
+    <string name="shortcut_space_item_reset_icon">Reset Icon</string>
+    <string name="shortcut_space_item_custom_image_set">Custom image selected</string>
+    <string name="shortcut_space_no_icon_packs">No icon packs installed</string>
+    <string name="shortcut_space_no_shortcuts_found">No app shortcuts found</string>
+    <string name="shortcut_space_no_creators_found">No apps offer custom shortcuts</string>
+    <string name="shortcut_space_search_hint">Search…</string>
+    <string name="shortcut_space_pick_app_title">Add App</string>
+    <string name="shortcut_space_pick_shortcut_title">Add App Shortcut</string>
+    <string name="shortcut_space_pick_creator_title">Create App Shortcut</string>
+    <string name="shortcut_space_pick_icon_title">Choose Icon</string>
+    <string name="shortcut_space_preview">Preview</string>
+    <string name="android_widget_configure_provider">Widget Settings</string>
+    <string name="android_widget_change">Change Android Widget</string>
+    <string name="android_widget_not_selected">Tap to choose an Android widget</string>
+
+    <string name="home_widgets_debug_border">Debug: Widget bounds border</string>
+    <string name="home_widgets_debug_border_desc">Show a white outline around each widget to see the real space it occupies</string>
+
+    <string name="shortcut_space_icon_alignment">Icon Alignment</string>
+    <string name="shortcut_space_label_alignment">Label Alignment</string>
+
+    <string name="home_spacing_section">Home Spacing</string>
+    <string name="home_clock_date_gap">Clock &amp; Date Gap</string>
+    <string name="desc_home_clock_date_gap">Space between clock and date row</string>
+    <string name="home_clock_apps_gap">Clock &amp; Favorites Gap</string>
+    <string name="desc_home_clock_apps_gap">Space between clock and favorite apps</string>
+    <string name="home_apps_widget_gap">Favorites &amp; Widget Gap</string>
+    <string name="desc_home_apps_widget_gap">Space between favorite apps and bottom widget</string>
+    <string name="android_system_bars_section">Android System Bars</string>
+
+    <string name="home_widgets_gestures_section">Swipe &amp; Navigation</string>
+    <string name="home_widgets_swipe_threshold">Short swipe (switch widget)</string>
+    <string name="home_widgets_swipe_threshold_desc">Short horizontal drag over the widget switches to the next or previous widget</string>
+    <string name="home_widgets_long_swipe_threshold">Long swipe (switch screen)</string>
+    <string name="home_widgets_long_swipe_threshold_desc">Long horizontal drag over the widget triggers your global Swipe Left / Swipe Right action</string>
+    <string name="home_widgets_indicator_title">Widget indicator</string>
+    <string name="home_widgets_indicator_desc">Subtle gray hairlines overlaid on the widget edge without reducing its space</string>
+    <string name="home_widgets_indicator_off">Off</string>
+    <string name="home_widgets_indicator_bottom">Bottom</string>
+    <string name="home_widgets_indicator_left">Left</string>
+    <string name="home_widgets_indicator_right">Right</string>
+    <string name="home_widgets_infinite_scroll">Infinite loop</string>
+    <string name="home_widgets_infinite_scroll_desc_on">Infinite: loops continuously from last widget back to first</string>
+    <string name="home_widgets_infinite_scroll_desc_off">Normal: stops at ends and passes edge swipes to the screen gesture</string>
+
+    <string name="pin_shortcut_confirm_title">Add shortcut?</string>
+    <string name="pin_shortcut_confirm_message">Allow \"%2$s\" to add the shortcut \"%1$s\" to InkLauncher?</string>
+
+    <string name="bookmarks_title">Bookmarks</string>
+    <string name="desc_bookmarks_settings">Sync web bookmarks, tree view &amp; icon options</string>
+    <string name="bookmarks_open_now">Open Bookmarks</string>
+    <string name="bookmarks_back">Back</string>
+    <string name="bookmarks_options">Bookmark options</string>
+    <string name="bookmarks_expand_all">Expand all folders</string>
+    <string name="bookmarks_collapse_all">Collapse all folders</string>
+    <string name="bookmarks_search_placeholder">Search or type a nickname…</string>
+    <string name="bookmarks_clear_search">Clear search</string>
+    <string name="bookmarks_show_folder_icons">Show folder icons</string>
+    <string name="bookmarks_show_bookmark_icons">Show bookmark icons</string>
+    <string name="bookmarks_source_url_label">Bookmarks URL (HTML or JSON)</string>
+    <string name="bookmarks_sync_now">Sync now</string>
+    <string name="bookmarks_syncing">Syncing…</string>
+    <string name="bookmarks_import_file">Import file</string>
+    <string name="bookmarks_loading">Loading bookmarks…</string>
+    <string name="bookmarks_empty">No cached bookmarks yet. Sync from your URL or import a file.</string>
+    <string name="bookmarks_no_results">No matching bookmarks</string>
+    <string name="bookmarks_counts">%1$d folders · %2$d bookmarks</string>
+    <string name="bookmarks_last_sync">Synced %1$s</string>
+    <string name="bookmarks_never_synced">Not synced yet</string>
+    <string name="bookmarks_sync_success">Synced %1$d bookmarks</string>
+    <string name="bookmarks_sync_error">Could not sync bookmarks</string>
+    <string name="bookmarks_sync_error_detail">Sync failed: %1$s</string>
+    <string name="bookmarks_import_success">Imported %1$d bookmarks</string>
+    <string name="bookmarks_import_error">Could not import bookmarks file</string>
+    <string name="bookmarks_import_error_detail">Import failed: %1$s</string>
+    <string name="bookmarks_error_invalid_url">Enter a valid http:// or https:// URL</string>
+    <string name="bookmarks_open_error">No browser available to open this link</string>
+    <string name="bookmarks_url_copied">Link copied to clipboard</string>
+    <string name="bookmarks_dismiss_message">Dismiss message</string>
+    <string name="bookmarks_folder_expanded">Folder expanded</string>
+    <string name="bookmarks_folder_collapsed">Folder collapsed</string>
+    <string name="bookmarks_edit_url_title">Bookmarks URL</string>
+    <string name="bookmarks_save">Save</string>
+
+    <!-- Weather -->
+    <string name="weather_title">Weather</string>
+    <string name="desc_weather_settings">Manual cities, units &amp; forecast blocks</string>
+    <string name="weather_settings_title">Weather Settings</string>
+    <string name="weather_open_now">Open Weather</string>
+    <string name="weather_add_city">Add city</string>
+    <string name="weather_manage_cities">Cities</string>
+    <string name="weather_saved_cities">Saved cities</string>
+    <string name="weather_remove_city">Remove city</string>
+    <string name="weather_search_city_hint">Search city name…</string>
+    <string name="weather_search_no_results">No cities found</string>
+    <string name="weather_search_error">Search failed: %1$s</string>
+    <string name="weather_city_added">Added %1$s</string>
+    <string name="weather_no_cities_summary">No cities</string>
+    <string name="weather_cities_count_summary">%1$d saved</string>
+    <string name="weather_refresh">Refresh forecast</string>
+    <string name="weather_refreshing_short">Updating…</string>
+    <string name="weather_updated_at">Updated %1$s</string>
+    <string name="weather_close">Close</string>
+    <string name="weather_retry">Retry</string>
+    <string name="weather_error_banner">Could not update: %1$s</string>
+    <string name="weather_empty_title">No cities configured</string>
+    <string name="weather_empty_body">Add one or more cities manually to view forecasts in monochrome e-ink style, without GPS permissions.</string>
+    <string name="weather_loading_city">Loading weather for %1$s…</string>
+    <string name="weather_load_failed">Could not load weather forecast</string>
+    <string name="weather_feels_like_inline">Feels like %1$s</string>
+    <string name="weather_high_low_inline">H %1$s · L %2$s</string>
+    <string name="weather_section_hourly">Hourly</string>
+    <string name="weather_section_daily">%1$d-Day Forecast</string>
+    <string name="weather_section_details">Details</string>
+    <string name="weather_section_air_quality">Air Quality</string>
+    <string name="weather_section_sun_moon">Sun &amp; Moon</string>
+    <string name="weather_tab_temp">Temp</string>
+    <string name="weather_tab_rain">Rain</string>
+    <string name="weather_tab_wind">Wind</string>
+    <string name="weather_now">Now</string>
+    <string name="weather_today">Today</string>
+    <string name="weather_metric_humidity">Humidity</string>
+    <string name="weather_dew_point_sub">Dew point %1$s</string>
+    <string name="weather_metric_wind">Wind</string>
+    <string name="weather_gusts_sub">Gusts %1$s</string>
+    <string name="weather_metric_uv">UV Index</string>
+    <string name="weather_metric_pressure">Pressure</string>
+    <string name="weather_metric_visibility">Visibility</string>
+    <string name="weather_metric_cloud_cover">Cloud Cover</string>
+    <string name="weather_sunrise">Sunrise</string>
+    <string name="weather_sunset">Sunset</string>
+    <string name="weather_daylight">Daylight</string>
+    <string name="weather_moon_illumination">%1$d%% illuminated</string>
+    <string name="weather_source_attribution">Data by %1$s</string>
+    <string name="weather_provider_title">Weather provider</string>
+    <string name="weather_provider_secrets_note">Providers marked with a key use your personal secret configured in the AI Studio Secrets panel.</string>
+    <string name="weather_provider_badge_free">Free · No API key required</string>
+    <string name="weather_provider_badge_key_ready">API key configured</string>
+    <string name="weather_provider_badge_key_needed">Requires %1$s in Secrets</string>
+    <string name="weather_missing_api_key_error">%1$s requires %2$s configured in AI Studio Secrets</string>
+    <string name="weather_temp_unit_title">Temperature unit</string>
+    <string name="weather_wind_unit_title">Wind speed unit</string>
+    <string name="weather_show_air_quality">Show air quality block</string>
+    <string name="weather_show_sun_moon">Show sun &amp; moon block</string>
+    <string name="weather_cond_clear">Clear sky</string>
+    <string name="weather_cond_partly_cloudy">Partly cloudy</string>
+    <string name="weather_cond_overcast">Overcast</string>
+    <string name="weather_cond_fog">Fog</string>
+    <string name="weather_cond_drizzle">Drizzle</string>
+    <string name="weather_cond_rain">Rain</string>
+    <string name="weather_cond_snow">Snow</string>
+    <string name="weather_cond_thunderstorm">Thunderstorm</string>
+    <string name="weather_cond_unknown">Unknown</string>
+    <string name="weather_uv_low">Low</string>
+    <string name="weather_uv_moderate">Moderate</string>
+    <string name="weather_uv_high">High</string>
+    <string name="weather_uv_very_high">Very high</string>
+    <string name="weather_uv_extreme">Extreme</string>
+    <string name="weather_aqi_good">Good</string>
+    <string name="weather_aqi_fair">Fair</string>
+    <string name="weather_aqi_moderate">Moderate</string>
+    <string name="weather_aqi_poor">Poor</string>
+    <string name="weather_aqi_very_poor">Very poor</string>
+    <string name="weather_aqi_extremely_poor">Extremely poor</string>
+    <string name="weather_moon_new">New Moon</string>
+    <string name="weather_moon_waxing_crescent">Waxing Crescent</string>
+    <string name="weather_moon_first_quarter">First Quarter</string>
+    <string name="weather_moon_waxing_gibbous">Waxing Gibbous</string>
+    <string name="weather_moon_full">Full Moon</string>
+    <string name="weather_moon_waning_gibbous">Waning Gibbous</string>
+    <string name="weather_moon_last_quarter">Last Quarter</string>
+    <string name="weather_moon_waning_crescent">Waning Crescent</string>
+
+    <!-- Native Weather Home Widget, Date Weather, Universal Search, Background Sync & Keyboard -->
+    <string name="widget_kind_weather">Weather</string>
+    <string name="home_weather_empty_title">Weather not configured</string>
+    <string name="home_weather_empty_subtitle">Tap to add a city and load forecast</string>
+    <string name="home_weather_open_cd">Open Weather forecast</string>
+    <string name="weather_show_next_to_date">Show weather next to date</string>
+    <string name="weather_show_next_to_date_desc">Display monochrome icon and temperature beside the date on Home</string>
+    <string name="weather_date_mini_cd">Current weather %1$s, tap to open forecast</string>
+    <string name="search_bookmarks">Bookmarks</string>
+    <string name="desc_search_bookmarks">Include saved bookmarks in app drawer search</string>
+    <string name="quick_action_weather_label">Weather · Open forecast</string>
+    <string name="quick_action_bookmarks_label">Bookmarks · Open links</string>
+    <string name="background_sync_section">Silent background sync</string>
+    <string name="background_sync_enabled">Automatic background refresh</string>
+    <string name="background_sync_enabled_desc">Silently refresh Weather and Bookmarks when connected</string>
+    <string name="background_sync_interval">Refresh interval</string>
+    <string name="background_sync_wifi_only">Wi-Fi only</string>
+    <string name="background_sync_wifi_only_desc">Wait for an unmetered Wi-Fi network before syncing</string>
+    <string name="background_sync_interval_30m">Every 30 min</string>
+    <string name="background_sync_interval_1h">Every 1 hour</string>
+    <string name="background_sync_interval_3h">Every 3 hours</string>
+    <string name="background_sync_interval_6h">Every 6 hours</string>
+    <string name="bookmarks_keyboard_hint">↑↓ Navigate · ←→ Folder · Tab Zone · / Search · R Refresh · E Expand</string>
+    <string name="weather_keyboard_hint">Tab Zone · ←→ Metric · [ ] City · / Cities · R Refresh · S Settings</string>
 </resources>
